@@ -3,6 +3,7 @@ import SwiftUI
 struct MainTimerView: View {
     let timer: TimerController
     let language: LanguageSettings
+    let openHistory: () -> Void
 
     private var snapshot: TimerSnapshot { timer.snapshot }
 
@@ -10,6 +11,16 @@ struct MainTimerView: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
+                Button(action: openHistory) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(.white)
+                        .padding(9)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: .capsule)
+                .help(language.text("history.title"))
+                .accessibilityLabel(language.text("history.title"))
+
                 LanguageMenu(language: language)
                     .padding(8)
                     .glassEffect(in: .capsule)
@@ -17,9 +28,12 @@ struct MainTimerView: View {
             .padding(.horizontal, 22)
             .padding(.top, 8)
 
-            Spacer(minLength: 10)
+            StorageWarning(timer: timer, language: language)
+                .padding(.horizontal, 22)
 
-            VStack(spacing: 19) {
+            Spacer(minLength: 8)
+
+            VStack(spacing: 14) {
                 phaseSelector
 
                 VStack(spacing: 4) {
@@ -38,7 +52,9 @@ struct MainTimerView: View {
                         .foregroundStyle(.white.opacity(0.78))
                 }
 
+                ProjectPicker(timer: timer, language: language)
                 TimerControls(timer: timer, language: language, prominent: true)
+                    .disabled(timer.hasPendingSave)
             }
             .padding(.horizontal, 30)
 
@@ -57,7 +73,7 @@ struct MainTimerView: View {
         }
         .foregroundStyle(.white)
         .background { AuroraBackground(phase: snapshot.phase) }
-        .frame(minWidth: 430, minHeight: 360)
+        .frame(minWidth: 430, minHeight: 415)
     }
 
     private var phaseSelector: some View {
@@ -75,7 +91,7 @@ struct MainTimerView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .frame(maxWidth: 330)
-        .disabled(snapshot.state != .ready)
+        .disabled(snapshot.state != .ready || timer.hasPendingSave)
         .environment(\.colorScheme, .dark)
     }
 }

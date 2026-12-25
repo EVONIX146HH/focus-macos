@@ -1,28 +1,82 @@
 import Foundation
 import Observation
+import OSLog
 
 @MainActor
 @Observable
 final class TimerController {
     private(set) var snapshot: TimerSnapshot
+    private(set) var projects: [FocusProject]
+    private(set) var selectedProjectID: UUID?
+    private(set) var historyRevision = 0
+    private(set) var storageError = false
+    private(set) var hasPendingSave = false
+    private(set) var canSelectProject = true
 
+    @ObservationIgnored private let store: SQLiteStore
     @ObservationIgnored private var engine: TimerEngine
-    @ObservationIgnored private let defaults: UserDefaults?
-    @ObservationIgnored private let clock = ContinuousClock()
-    @ObservationIgnored private let origin = ContinuousClock.now
+    @ObservationIgnored private var tracker: FocusSessionTracker
+    @ObservationIgnored private let monotonicTime: () -> TimeInterval
+    @ObservationIgnored private let wallTime: () -> Date
+    @ObservationIgnored private let schedulesDisplayUpdates: Bool
     @ObservationIgnored private var displayTimer: Timer?
     @ObservationIgnored private var onSnapshotChange: ((TimerSnapshot) -> Void)?
+    @ObservationIgnored private var pendingSave: PendingSave?
 
-    private static let checkpointKey = "timer.checkpoint.v1"
+    private static let legacyCheckpointKey = "timer.checkpoint.v1"
+    private static let logger = Logger(subsystem: "io.github.ch3rusha.focus", category: "storage")
 
-    init(defaults: UserDefaults? = .standard) {
-        self.defaults = defaults
-        let checkpoint = defaults?.data(forKey: Self.checkpointKey)
+    private struct PendingSave {
+        let state: StoredTimerState
+        let session: FocusSession?
+        let segment: FocusSegment?
+    }
+
+    init(
+        store: SQLiteStore,
+        defaults: UserDefaults? = .standard,
+        now: (() -> TimeInterval)? = nil,
+        date: @escaping () -> Date = Date.init
+    ) throws {
+        self.store = store
+        let origin = ContinuousClock.now
+        monotonicTime = now ?? {
+            let elapsed = origin.duration(to: ContinuousClock.now).components
+            return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        }
+        wallTime = date
+        schedulesDisplayUpdates = now == nil
+        let loadedProjects = try store.projects()
+        projects = loadedProjects
+
+        let stored = try store.loadTimerState()
+        let legacy = defaults?.data(forKey: Self.legacyCheckpointKey)
             .flatMap { try? JSONDecoder().decode(TimerCheckpoint.self, from: $0) }
-        let engine = TimerEngine(checkpoint: checkpoint)
+        let engine = TimerEngine(checkpoint: stored?.checkpoint ?? legacy)
         self.engine = engine
         snapshot = engine.snapshot(at: 0)
+        if let id = stored?.selectedProjectID,
+           loadedProjects.contains(where: { $0.id == id && !$0.isArchived }) {
+            selectedProjectID = id
+        }
+
+        if let session = stored?.activeSession,
+           engine.phase != .focus || engine.state != .paused || session.status != .active {
+            throw SQLiteStoreError(message: "Inconsistent active focus checkpoint")
+        }
+        tracker = FocusSessionTracker(restoring: stored?.activeSession)
+        sortProjects()
+        updateProjectAvailability()
+
+        // Migrate the previous UserDefaults checkpoint once, preserving its
+        // remaining time but never attributing work that was not recorded.
+        if stored == nil || stored?.checkpoint.state == .running || stored?.selectedProjectID != selectedProjectID {
+            try store.saveTimer(makeState(at: monotonicTime()), session: tracker.session)
+        }
     }
+
+    var activeProjects: [FocusProject] { projects.filter { !$0.isArchived } }
+    var selectedProject: FocusProject? { projects.first { $0.id == selectedProjectID } }
 
     func observeSnapshot(_ observer: @escaping (TimerSnapshot) -> Void) {
         onSnapshotChange = observer
@@ -30,79 +84,249 @@ final class TimerController {
     }
 
     func toggle() {
-        let now = monotonicTime
-        if engine.advanceIfFinished(at: now) {
-            stateDidChange(at: now)
-            return
-        }
+        guard !hasPendingSave else { return }
+        let now = monotonicTime()
+        if finishIfDue(at: now) { return }
 
-        if engine.state == .running {
-            engine.pause(at: now)
+        var next = engine
+        var nextTracker = tracker
+        var segment: FocusSegment?
+        if next.state == .running {
+            segment = nextTracker.pause(remaining: engine.remaining(at: now))
+            next.pause(at: now)
         } else {
-            engine.start(at: now)
+            if next.phase == .focus {
+                nextTracker.begin(
+                    projectID: selectedProjectID, remaining: next.remaining(at: now), at: wallTime()
+                )
+            }
+            next.start(at: now)
         }
-        stateDidChange(at: now)
+        commit(next, tracker: nextTracker, session: nextTracker.session, segment: segment, at: now)
     }
 
-    func reset() {
-        let now = monotonicTime
-        _ = engine.advanceIfFinished(at: now)
-        engine.reset()
-        stateDidChange(at: now)
-    }
+    func reset() { endEarly(skip: false) }
+    func skip() { endEarly(skip: true) }
 
-    func skip() {
-        let now = monotonicTime
-        if !engine.advanceIfFinished(at: now) {
-            engine.skip()
-        }
-        stateDidChange(at: now)
+    private func endEarly(skip: Bool) {
+        guard !hasPendingSave else { return }
+        let now = monotonicTime()
+        if finishIfDue(at: now) { return }
+
+        var next = engine
+        var nextTracker = tracker
+        let result = nextTracker.finish(remaining: engine.remaining(at: now), at: wallTime(), completed: false)
+        if skip { next.skip() } else { next.reset() }
+        commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
     }
 
     func selectPhase(_ phase: TimerPhase) {
-        let now = monotonicTime
-        guard engine.selectPhase(phase) else { return }
-        stateDidChange(at: now)
+        guard !hasPendingSave else { return }
+        let now = monotonicTime()
+        var next = engine
+        guard next.selectPhase(phase) else { return }
+        commit(next, tracker: tracker, session: nil, segment: nil, at: now)
     }
 
     func pauseForSystemSleep() {
         guard engine.state == .running else { return }
-        let now = monotonicTime
-        engine.pause(at: now)
-        stateDidChange(at: now)
+        toggle()
     }
 
     func refresh() {
-        let now = monotonicTime
-        if engine.advanceIfFinished(at: now) {
-            stateDidChange(at: now)
-        } else {
-            publish(at: now)
+        let now = monotonicTime()
+        if !finishIfDue(at: now) { publish(at: now) }
+    }
+
+    @discardableResult
+    private func finishIfDue(at now: TimeInterval) -> Bool {
+        guard !hasPendingSave else { return false }
+        var next = engine
+        guard next.advanceIfFinished(at: now) else { return false }
+        var nextTracker = tracker
+        let result = nextTracker.finish(remaining: 0, at: wallTime(), completed: true)
+        commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
+        return true
+    }
+
+    func selectProject(_ id: UUID?) {
+        let now = monotonicTime()
+        _ = finishIfDue(at: now)
+        guard canSelectProject, id != selectedProjectID else { return }
+        if let id, !activeProjects.contains(where: { $0.id == id }) { return }
+        let state = makeState(at: now, selectedID: id)
+        do {
+            try store.saveTimer(state)
+            selectedProjectID = id
+            storageError = false
+        } catch { report(error) }
+    }
+
+    @discardableResult
+    func createProject(name: String, color: ProjectColor) -> Bool {
+        _ = finishIfDue(at: monotonicTime())
+        guard !hasPendingSave else { return false }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return false }
+        let project = FocusProject(
+            id: UUID(), name: name, color: color, createdAt: wallTime(), archivedAt: nil
+        )
+        let select = canSelectProject
+        do {
+            try store.saveProject(
+                project,
+                state: select ? makeState(at: monotonicTime(), selectedID: project.id) : nil
+            )
+            projects.append(project)
+            sortProjects()
+            if select { selectedProjectID = project.id }
+            storageError = false
+            return true
+        } catch { report(error); return false }
+    }
+
+    @discardableResult
+    func editProject(_ id: UUID, name: String, color: ProjectColor) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !hasPendingSave, !name.isEmpty,
+              var project = projects.first(where: { $0.id == id }) else { return false }
+        project.name = name
+        project.color = color
+        return saveProjectChange(project, selectedID: selectedProjectID)
+    }
+
+    func canArchive(_ id: UUID) -> Bool {
+        !hasPendingSave && tracker.session?.projectID != id
+    }
+
+    func setArchived(_ id: UUID, archived: Bool) {
+        _ = finishIfDue(at: monotonicTime())
+        guard !hasPendingSave, (!archived || canArchive(id)),
+              var project = projects.first(where: { $0.id == id }),
+              archived != project.isArchived else { return }
+        project.archivedAt = archived ? wallTime() : nil
+        let selection = archived && selectedProjectID == id ? nil : selectedProjectID
+        _ = saveProjectChange(project, selectedID: selection)
+    }
+
+    private func saveProjectChange(_ project: FocusProject, selectedID: UUID?) -> Bool {
+        do {
+            try store.saveProject(
+                project,
+                state: selectedID != selectedProjectID ? makeState(at: monotonicTime(), selectedID: selectedID) : nil
+            )
+            if let index = projects.firstIndex(where: { $0.id == project.id }) {
+                projects[index] = project
+            }
+            selectedProjectID = selectedID
+            sortProjects()
+            historyRevision += 1
+            storageError = false
+            return true
+        } catch { report(error); return false }
+    }
+
+    private func sortProjects() {
+        projects.sort {
+            if $0.isArchived != $1.isArchived { return !$0.isArchived }
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
         }
     }
 
-    private var monotonicTime: TimeInterval {
-        let elapsed = origin.duration(to: clock.now).components
-        return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+    func history(limit: Int) throws -> [HistoryEntry] {
+        try store.history(limit: limit)
     }
 
-    private func stateDidChange(at now: TimeInterval) {
-        if let data = try? JSONEncoder().encode(engine.checkpoint(at: now)) {
-            defaults?.set(data, forKey: Self.checkpointKey)
+    func retrySave() {
+        guard let pendingSave else { storageError = false; return }
+        do {
+            try store.saveTimer(pendingSave.state, session: pendingSave.session, segment: pendingSave.segment)
+            if let session = pendingSave.session, session.status != .active, session.actualDuration > 0 {
+                historyRevision += 1
+            }
+            self.pendingSave = nil
+            hasPendingSave = false
+            storageError = false
+            updateProjectAvailability()
+        } catch { report(error) }
+    }
+
+    /// The app can only quit after a current focus checkpoint has been persisted.
+    func prepareToQuit() -> Bool {
+        pauseForSystemSleep()
+        if hasPendingSave { retrySave() }
+        return !hasPendingSave
+    }
+
+    private func makeState(at now: TimeInterval) -> StoredTimerState {
+        makeState(at: now, selectedID: selectedProjectID)
+    }
+
+    private func makeState(at now: TimeInterval, selectedID: UUID?) -> StoredTimerState {
+        StoredTimerState(
+            checkpoint: engine.checkpoint(at: now), selectedProjectID: selectedID,
+            activeSession: tracker.session, activeSegment: tracker.activeSegment
+        )
+    }
+
+    private func commit(
+        _ candidate: TimerEngine, tracker candidateTracker: FocusSessionTracker,
+        session: FocusSession?, segment: FocusSegment?, at now: TimeInterval
+    ) {
+        var next = candidate
+        var nextTracker = candidateTracker
+        var state = StoredTimerState(
+            checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,
+            activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment
+        )
+        do {
+            try store.saveTimer(state, session: session, segment: segment)
+            if let session, session.status != .active, session.actualDuration > 0 {
+                historyRevision += 1
+            }
+            storageError = false
+        } catch {
+            // Freeze an unsaved transition immediately. Retry the same IDs rather
+            // than losing a completed interval or repeatedly writing on ticks.
+            if next.state == .running {
+                _ = nextTracker.pause(remaining: next.remaining(at: now))
+                next.pause(at: now)
+                state = StoredTimerState(
+                    checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,
+                    activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment
+                )
+            }
+            pendingSave = PendingSave(state: state, session: nextTracker.session ?? session, segment: segment)
+            hasPendingSave = true
+            report(error)
         }
+        engine = next
+        tracker = nextTracker
+        updateProjectAvailability()
         publish(at: now)
         updateDisplayTimer()
+    }
+
+    private func updateProjectAvailability() {
+        let next = !hasPendingSave && (engine.phase != .focus || engine.state == .ready || tracker.session == nil)
+        if canSelectProject != next { canSelectProject = next }
+    }
+
+    private func report(_ error: Error) {
+        Self.logger.error("SQLite operation failed: \(error.localizedDescription, privacy: .private)")
+        storageError = true
     }
 
     private func publish(at now: TimeInterval) {
         let next = engine.snapshot(at: now)
         guard next != snapshot else { return }
-
         snapshot = next
         onSnapshotChange?(next)
     }
 
     private func updateDisplayTimer() {
+        guard schedulesDisplayUpdates else { return }
         if engine.state == .running {
             guard displayTimer == nil else { return }
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in

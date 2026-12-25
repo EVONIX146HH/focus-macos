@@ -1,0 +1,325 @@
+import Foundation
+import SQLite3
+
+struct SQLiteStoreError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+private enum SQLValue {
+    case text(String)
+    case real(Double)
+    case data(Data)
+    case null
+
+    static func uuid(_ value: UUID?) -> Self {
+        value.map { .text($0.uuidString) } ?? .null
+    }
+
+    static func date(_ value: Date?) -> Self {
+        value.map { .real($0.timeIntervalSince1970) } ?? .null
+    }
+}
+
+/// One local connection. The app serializes its short queries and transactions
+/// through the main-actor controller; no polling or background writer is required.
+final class SQLiteStore {
+    private let connection: OpaquePointer
+    private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    static func applicationStore() throws -> SQLiteStore {
+        let directory = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: true
+        ).appendingPathComponent("Focus", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return try SQLiteStore(path: directory.appendingPathComponent("focus.sqlite3").path)
+    }
+
+    init(path: String = ":memory:") throws {
+        var handle: OpaquePointer?
+        let result = sqlite3_open_v2(
+            path, &handle,
+            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil
+        )
+        guard result == SQLITE_OK, let handle else {
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "Unable to open SQLite"
+            if let handle { sqlite3_close(handle) }
+            throw SQLiteStoreError(message: message)
+        }
+        connection = handle
+        sqlite3_busy_timeout(connection, 1000)
+        try execute("PRAGMA foreign_keys = ON")
+        try migrate()
+    }
+
+    deinit { sqlite3_close_v2(connection) }
+
+    private func migrate() throws {
+        let version = try query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first ?? 0
+        guard version == 0 || version == 1 else {
+            throw SQLiteStoreError(message: "Unsupported database schema version \(version)")
+        }
+        guard version == 0 else { return }
+
+        try transaction {
+            try execute("""
+                CREATE TABLE projects (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+                    color TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    archived_at REAL
+                )
+                """)
+            try execute("""
+                CREATE TABLE sessions (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    project_id TEXT REFERENCES projects(id),
+                    started_at REAL NOT NULL,
+                    ended_at REAL,
+                    planned_duration REAL NOT NULL CHECK(planned_duration > 0),
+                    actual_duration REAL NOT NULL CHECK(actual_duration >= 0),
+                    status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'endedEarly'))
+                )
+                """)
+            try execute("""
+                CREATE TABLE session_segments (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    session_id TEXT NOT NULL REFERENCES sessions(id),
+                    started_at REAL NOT NULL,
+                    ended_at REAL NOT NULL,
+                    actual_duration REAL NOT NULL CHECK(actual_duration > 0)
+                )
+                """)
+            try execute("""
+                CREATE TABLE timer_state (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                    payload BLOB NOT NULL
+                )
+                """)
+            try execute("CREATE INDEX sessions_started_at ON sessions(started_at DESC)")
+            try execute("CREATE INDEX sessions_project ON sessions(project_id, started_at)")
+            try execute("CREATE INDEX segments_session ON session_segments(session_id, started_at)")
+            try execute("PRAGMA user_version = 1")
+        }
+    }
+
+    func projects() throws -> [FocusProject] {
+        try query("""
+            SELECT id, name, color, created_at, archived_at
+            FROM projects
+            ORDER BY archived_at IS NOT NULL, name COLLATE NOCASE, created_at
+            """) { row in
+            FocusProject(
+                id: try uuid(row, 0),
+                name: try text(row, 1),
+                color: ProjectColor(rawValue: try text(row, 2)) ?? .purple,
+                createdAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 3)),
+                archivedAt: date(row, 4)
+            )
+        }
+    }
+
+    func saveProject(_ project: FocusProject, state: StoredTimerState? = nil) throws {
+        try transaction {
+            try execute("""
+                INSERT INTO projects(id, name, color, created_at, archived_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name, color = excluded.color, archived_at = excluded.archived_at
+                """, [
+                    .uuid(project.id), .text(project.name), .text(project.color.rawValue),
+                    .date(project.createdAt), .date(project.archivedAt)
+                ])
+            if let state { try writeState(state) }
+        }
+    }
+
+    func loadTimerState() throws -> StoredTimerState? {
+        try query("SELECT payload FROM timer_state WHERE singleton = 1") { row in
+            let count = Int(sqlite3_column_bytes(row, 0))
+            guard count > 0, let bytes = sqlite3_column_blob(row, 0) else {
+                throw SQLiteStoreError(message: "Invalid timer checkpoint")
+            }
+            return try JSONDecoder().decode(StoredTimerState.self, from: Data(bytes: bytes, count: count))
+        }.first
+    }
+
+    /// The checkpoint, current session and confirmed segment commit together.
+    /// Stable IDs make retries idempotent.
+    func saveTimer(
+        _ state: StoredTimerState,
+        session: FocusSession? = nil,
+        segment: FocusSegment? = nil
+    ) throws {
+        try transaction {
+            if let session {
+                try execute("""
+                    INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        ended_at = excluded.ended_at, actual_duration = excluded.actual_duration,
+                        status = excluded.status
+                    """, [
+                        .uuid(session.id), .uuid(session.projectID), .date(session.startedAt),
+                        .date(session.endedAt), .real(session.plannedDuration),
+                        .real(session.actualDuration), .text(session.status.rawValue)
+                    ])
+            }
+            if let segment {
+                try execute("""
+                    INSERT INTO session_segments(id, session_id, started_at, ended_at, actual_duration)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO NOTHING
+                    """, [
+                        .uuid(segment.id), .uuid(segment.sessionID), .date(segment.startedAt),
+                        .date(segment.endedAt), .real(segment.actualDuration)
+                    ])
+            }
+            try writeState(state)
+        }
+    }
+
+    private func writeState(_ state: StoredTimerState) throws {
+        try execute("""
+            INSERT INTO timer_state(singleton, payload) VALUES (1, ?)
+            ON CONFLICT(singleton) DO UPDATE SET payload = excluded.payload
+            """, [.data(try JSONEncoder().encode(state))])
+    }
+
+    func history(limit: Int = 100) throws -> [HistoryEntry] {
+        try query("""
+            SELECT s.id, s.project_id, s.started_at, s.ended_at, s.planned_duration,
+                   s.actual_duration, s.status, p.name, p.color
+            FROM sessions AS s
+            LEFT JOIN projects AS p ON p.id = s.project_id
+            WHERE s.status != 'active' AND s.actual_duration > 0
+            ORDER BY s.started_at DESC, s.id DESC
+            LIMIT ?
+            """, [.real(Double(max(1, limit)))]) { row in
+            guard let status = FocusSessionStatus(rawValue: try text(row, 6)) else {
+                throw SQLiteStoreError(message: "Invalid session status")
+            }
+            return HistoryEntry(
+                session: FocusSession(
+                    id: try uuid(row, 0),
+                    projectID: try optionalUUID(row, 1),
+                    startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 2)),
+                    plannedDuration: sqlite3_column_double(row, 4),
+                    actualDuration: sqlite3_column_double(row, 5),
+                    endedAt: date(row, 3),
+                    status: status
+                ),
+                projectName: optionalText(row, 7),
+                projectColor: optionalText(row, 8).flatMap(ProjectColor.init(rawValue:))
+            )
+        }
+    }
+
+    func segments(for sessionID: UUID) throws -> [FocusSegment] {
+        try query("""
+            SELECT id, started_at, ended_at, actual_duration
+            FROM session_segments WHERE session_id = ? ORDER BY started_at, id
+            """, [.uuid(sessionID)]) { row in
+            FocusSegment(
+                id: try uuid(row, 0), sessionID: sessionID,
+                startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 1)),
+                endedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 2)),
+                actualDuration: sqlite3_column_double(row, 3)
+            )
+        }
+    }
+
+    private func transaction(_ work: () throws -> Void) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try work()
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func execute(_ sql: String, _ values: [SQLValue] = []) throws {
+        let statement = try prepare(sql, values)
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw failure() }
+    }
+
+    private func query<T>(
+        _ sql: String, _ values: [SQLValue] = [],
+        map: (OpaquePointer) throws -> T
+    ) throws -> [T] {
+        let statement = try prepare(sql, values)
+        defer { sqlite3_finalize(statement) }
+        var rows: [T] = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: rows.append(try map(statement))
+            case SQLITE_DONE: return rows
+            default: throw failure()
+            }
+        }
+    }
+
+    private func prepare(_ sql: String, _ values: [SQLValue]) throws -> OpaquePointer {
+        var handle: OpaquePointer?
+        guard sqlite3_prepare_v2(connection, sql, -1, &handle, nil) == SQLITE_OK,
+              let statement = handle else { throw failure() }
+        do {
+            for (offset, value) in values.enumerated() {
+                let index = Int32(offset + 1)
+                let result: Int32
+                switch value {
+                case let .text(value):
+                    result = value.withCString { sqlite3_bind_text(statement, index, $0, -1, transient) }
+                case let .real(value):
+                    result = sqlite3_bind_double(statement, index, value)
+                case let .data(value):
+                    result = value.withUnsafeBytes {
+                        sqlite3_bind_blob(statement, index, $0.baseAddress, Int32($0.count), transient)
+                    }
+                case .null:
+                    result = sqlite3_bind_null(statement, index)
+                }
+                guard result == SQLITE_OK else { throw failure() }
+            }
+            return statement
+        } catch {
+            sqlite3_finalize(statement)
+            throw error
+        }
+    }
+
+    private func failure() -> SQLiteStoreError {
+        SQLiteStoreError(message: String(cString: sqlite3_errmsg(connection)))
+    }
+
+    private func text(_ row: OpaquePointer, _ index: Int32) throws -> String {
+        guard let value = optionalText(row, index) else { throw SQLiteStoreError(message: "Invalid text column") }
+        return value
+    }
+
+    private func optionalText(_ row: OpaquePointer, _ index: Int32) -> String? {
+        guard sqlite3_column_type(row, index) != SQLITE_NULL,
+              let value = sqlite3_column_text(row, index) else { return nil }
+        return String(cString: value)
+    }
+
+    private func uuid(_ row: OpaquePointer, _ index: Int32) throws -> UUID {
+        guard let value = UUID(uuidString: try text(row, index)) else { throw SQLiteStoreError(message: "Invalid UUID column") }
+        return value
+    }
+
+    private func optionalUUID(_ row: OpaquePointer, _ index: Int32) throws -> UUID? {
+        guard sqlite3_column_type(row, index) != SQLITE_NULL else { return nil }
+        return try uuid(row, index)
+    }
+
+    private func date(_ row: OpaquePointer, _ index: Int32) -> Date? {
+        guard sqlite3_column_type(row, index) != SQLITE_NULL else { return nil }
+        return Date(timeIntervalSince1970: sqlite3_column_double(row, index))
+    }
+}

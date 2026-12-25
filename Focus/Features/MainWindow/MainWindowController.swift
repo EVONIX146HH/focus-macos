@@ -5,11 +5,13 @@ import SwiftUI
 final class MainWindowController: NSObject, NSWindowDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
+    private let openHistory: () -> Void
     private var window: NSWindow?
 
-    init(timer: TimerController, language: LanguageSettings) {
+    init(timer: TimerController, language: LanguageSettings, openHistory: @escaping () -> Void) {
         self.timer = timer
         self.language = language
+        self.openHistory = openHistory
     }
 
     func show() {
@@ -22,9 +24,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let hosting = NSHostingController(rootView: MainTimerView(timer: timer, language: language))
+        let hosting = NSHostingController(rootView: MainTimerView(timer: timer, language: language, openHistory: openHistory))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 510, height: 400),
+            contentRect: NSRect(x: 0, y: 0, width: 510, height: 450),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -33,7 +35,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.contentViewController = hosting
-        window.minSize = NSSize(width: 430, height: 360)
+        window.minSize = NSSize(width: 430, height: 415)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()

@@ -6,6 +6,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
     private let openMainWindow: () -> Void
+    private let openHistory: () -> Void
     private let statusItem: NSStatusItem
     private let font: NSFont
     private let pillSize: NSSize
@@ -13,10 +14,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private var lastTimeText: String?
     private var lastPhase: TimerPhase?
 
-    init(timer: TimerController, language: LanguageSettings, openMainWindow: @escaping () -> Void) {
+    init(
+        timer: TimerController, language: LanguageSettings,
+        openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void
+    ) {
         self.timer = timer
         self.language = language
         self.openMainWindow = openMainWindow
+        self.openHistory = openHistory
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         self.font = font
         let titleWidth = ("00:00" as NSString).size(withAttributes: [.font: font]).width
@@ -92,10 +97,17 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.animates = false
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: MenuBarView(timer: timer, language: language, openMainWindow: { [weak self] in
-                self?.popover?.performClose(nil)
-                self?.openMainWindow()
-            })
+            rootView: MenuBarView(
+                timer: timer, language: language,
+                openMainWindow: { [weak self] in
+                    self?.popover?.performClose(nil)
+                    self?.openMainWindow()
+                },
+                openHistory: { [weak self] in
+                    self?.popover?.performClose(nil)
+                    self?.openHistory()
+                }
+            )
         )
         self.popover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

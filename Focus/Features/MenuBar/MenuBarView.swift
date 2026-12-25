@@ -4,11 +4,12 @@ struct MenuBarView: View {
     let timer: TimerController
     let language: LanguageSettings
     let openMainWindow: () -> Void
+    let openHistory: () -> Void
 
     private var snapshot: TimerSnapshot { timer.snapshot }
 
     var body: some View {
-        VStack(spacing: 17) {
+        VStack(spacing: 13) {
             header
 
             Text(snapshot.timeText)
@@ -21,9 +22,12 @@ struct MenuBarView: View {
                 .tint(.white.opacity(0.9))
                 .accessibilityLabel(language.text("timer.progress"))
 
+            ProjectPicker(timer: timer, language: language)
             TimerControls(timer: timer, language: language)
+                .disabled(timer.hasPendingSave)
             TimerCycleIndicator(snapshot: snapshot, language: language)
 
+            StorageWarning(timer: timer, language: language)
             Divider()
                 .overlay(.white.opacity(0.15))
 
@@ -34,6 +38,12 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                Button(action: openHistory) {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("history.title"))
+                .help(language.text("history.title"))
                 LanguageMenu(language: language)
                 Button {
                     NSApplication.shared.terminate(nil)

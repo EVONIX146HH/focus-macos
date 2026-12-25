@@ -1,0 +1,257 @@
+import Foundation
+import SQLite3
+import XCTest
+
+final class FocusStorageTests: XCTestCase {
+    func testCompletedFocusSessionIsSavedExactlyOnce() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now }, date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Development", color: .purple))
+            let projectID = try XCTUnwrap(timer.selectedProjectID)
+            timer.toggle()
+            now = 10
+            timer.refresh()
+            XCTAssertEqual(timer.snapshot.remainingSeconds, 1490)
+            XCTAssertEqual(try store.loadTimerState()?.checkpoint.remainingDuration, 1500)
+            XCTAssertEqual(try store.loadTimerState()?.activeSession?.actualDuration, 0)
+            now = 1503
+            timer.refresh()
+            timer.refresh()
+
+            let history = try store.history()
+            XCTAssertEqual(history.count, 1)
+            let session = try XCTUnwrap(history.first?.session)
+            XCTAssertEqual(session.projectID, projectID)
+            XCTAssertEqual(session.status, .completed)
+            XCTAssertEqual(session.actualDuration, 1500, accuracy: 0.001)
+            XCTAssertEqual(session.endedAt, start.addingTimeInterval(1500))
+            XCTAssertEqual(try store.segments(for: session.id).count, 1)
+            XCTAssertEqual(timer.snapshot.phase, .shortBreak)
+            XCTAssertEqual(timer.snapshot.completedFocusSessions, 1)
+            XCTAssertNil(try store.loadTimerState()?.activeSession)
+        }
+    }
+
+    func testPausesAndBreaksExcludedFromHistoryAndProjectLocked() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now }, date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Study", color: .blue))
+            let projectID = try XCTUnwrap(timer.selectedProjectID)
+            timer.toggle()
+
+            XCTAssertTrue(timer.createProject(name: "Work", color: .teal))
+            let otherID = try XCTUnwrap(timer.activeProjects.first { $0.id != projectID }?.id)
+            XCTAssertFalse(timer.canSelectProject)
+            timer.selectProject(otherID)
+            XCTAssertEqual(timer.selectedProjectID, projectID)
+
+            now = 60
+            timer.toggle()
+            XCTAssertEqual(timer.snapshot.state, .paused)
+            XCTAssertTrue(try store.history().isEmpty)
+            now = 500
+            timer.toggle()
+            now = 530
+            timer.skip()
+
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertEqual(record.session.actualDuration, 90, accuracy: 0.001)
+            XCTAssertEqual(record.session.status, .endedEarly)
+            XCTAssertEqual(record.session.projectID, projectID)
+            XCTAssertEqual(record.session.endedAt, start.addingTimeInterval(530))
+            let segments = try store.segments(for: record.id)
+            XCTAssertEqual(segments.map(\.actualDuration), [60, 30])
+            XCTAssertEqual(segments[1].startedAt, start.addingTimeInterval(500))
+            XCTAssertEqual(timer.snapshot.completedFocusSessions, 0)
+            XCTAssertTrue(timer.canSelectProject)
+            timer.selectProject(otherID)
+            timer.toggle()
+            now = 900
+            timer.refresh()
+            XCTAssertEqual(try store.history().count, 1)
+        }
+    }
+
+    func testResetSavesUnassignedFocusTime() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let timer = try TimerController(store: store, defaults: nil, now: { now })
+            timer.toggle()
+            now = 42.5
+            timer.reset()
+
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertNil(record.session.projectID)
+            XCTAssertNil(record.projectName)
+            XCTAssertEqual(record.session.status, .endedEarly)
+            XCTAssertEqual(record.session.actualDuration, 42.5, accuracy: 0.001)
+            XCTAssertEqual(timer.snapshot.state, .ready)
+            XCTAssertEqual(timer.snapshot.timeText, "25:00")
+        }
+    }
+
+    func testInterruptedRunningSessionRecoversPausedWithoutInventingTime() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now }, date: { start.addingTimeInterval(now) })
+            timer.toggle()
+            now = 100
+            timer.toggle()
+            now = 500
+            timer.toggle()
+            now = 1000
+
+            let restored = try TimerController(store: store, defaults: nil, now: { now }, date: { start.addingTimeInterval(now) })
+            XCTAssertEqual(restored.snapshot.state, .paused)
+            XCTAssertEqual(restored.snapshot.remainingSeconds, 1400)
+            XCTAssertEqual(try store.loadTimerState()?.activeSession?.actualDuration, 100)
+            XCTAssertNil(try store.loadTimerState()?.activeSegment)
+
+            restored.toggle()
+            now = 1030
+            restored.skip()
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertEqual(record.session.actualDuration, 130, accuracy: 0.001)
+            XCTAssertEqual(try store.segments(for: record.id).map(\.actualDuration), [100, 30])
+        }
+    }
+
+    func testProjectArchiveAndRenamePreserveHistoricalLinkAfterReopen() async throws {
+        try await MainActor.run {
+            let path = FileManager.default.temporaryDirectory
+                .appendingPathComponent("focus-test-\(UUID().uuidString).sqlite3")
+            defer { try? FileManager.default.removeItem(at: path) }
+            let store = try SQLiteStore(path: path.path)
+            var now = 0.0
+            let timer = try TimerController(store: store, defaults: nil, now: { now })
+            XCTAssertTrue(timer.createProject(name: "Old name", color: .purple))
+            let id = try XCTUnwrap(timer.selectedProjectID)
+            timer.toggle()
+            XCTAssertFalse(timer.canArchive(id))
+            timer.setArchived(id, archived: true)
+            XCTAssertFalse(try XCTUnwrap(timer.selectedProject).isArchived)
+            now = 120
+            timer.skip()
+
+            XCTAssertTrue(timer.editProject(id, name: "New name", color: .pink))
+            timer.setArchived(id, archived: true)
+            XCTAssertNil(timer.selectedProjectID)
+            XCTAssertTrue(timer.activeProjects.isEmpty)
+
+            let reopened = try SQLiteStore(path: path.path)
+            let history = try reopened.history()
+            XCTAssertEqual(history.first?.projectName, "New name")
+            XCTAssertEqual(history.first?.projectColor, .pink)
+            XCTAssertEqual(history.first?.session.projectID, id)
+            XCTAssertTrue(try XCTUnwrap(reopened.projects().first).isArchived)
+            XCTAssertNil(try reopened.loadTimerState()?.selectedProjectID)
+
+            let restored = try TimerController(store: reopened, defaults: nil, now: { now })
+            restored.setArchived(id, archived: false)
+            XCTAssertEqual(restored.activeProjects.first?.id, id)
+        }
+    }
+
+    func testSQLiteTransactionRollsBackInvalidSessionAndRetriesAreIdempotent() throws {
+        let store = try SQLiteStore()
+        let engine = TimerEngine()
+        let state = StoredTimerState(
+            checkpoint: engine.checkpoint(at: 0), selectedProjectID: nil,
+            activeSession: nil, activeSegment: nil
+        )
+        try store.saveTimer(state)
+        let date = Date()
+        let invalid = FocusSession(
+            id: UUID(), projectID: UUID(), startedAt: date, plannedDuration: 100,
+            actualDuration: 10, endedAt: date, status: .endedEarly
+        )
+        XCTAssertThrowsError(try store.saveTimer(state, session: invalid))
+        XCTAssertEqual(try store.loadTimerState(), state)
+        XCTAssertTrue(try store.history().isEmpty)
+
+        let valid = FocusSession(
+            id: UUID(), projectID: nil, startedAt: date, plannedDuration: 100,
+            actualDuration: 10, endedAt: date.addingTimeInterval(10), status: .endedEarly
+        )
+        let segment = FocusSegment(
+            id: UUID(), sessionID: valid.id, startedAt: date,
+            endedAt: date.addingTimeInterval(10), actualDuration: 10
+        )
+        try store.saveTimer(state, session: valid, segment: segment)
+        try store.saveTimer(state, session: valid, segment: segment)
+        XCTAssertEqual(try store.history().count, 1)
+        let saved = try store.segments(for: valid.id)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved.first?.id, segment.id)
+        XCTAssertEqual(saved.first?.actualDuration, segment.actualDuration)
+        XCTAssertEqual(try XCTUnwrap(saved.first).startedAt.timeIntervalSince1970,
+                       segment.startedAt.timeIntervalSince1970, accuracy: 0.001)
+    }
+
+    func testLegacyCheckpointMigratesWithoutRecordingOldElapsedTime() async throws {
+        try await MainActor.run {
+            let suite = "focus-test-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let checkpoint = TimerCheckpoint(
+                phase: .focus, state: .paused, remainingDuration: 1400,
+                completedFocusSessions: 0
+            )
+            defaults.set(try JSONEncoder().encode(checkpoint), forKey: "timer.checkpoint.v1")
+
+            let store = try SQLiteStore()
+            var now = 0.0
+            let timer = try TimerController(store: store, defaults: defaults, now: { now })
+            XCTAssertEqual(timer.snapshot.remainingSeconds, 1400)
+            XCTAssertTrue(timer.createProject(name: "New project", color: .teal))
+            timer.toggle()
+            now = 10
+            timer.skip()
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertEqual(record.session.actualDuration, 10, accuracy: 0.001)
+            XCTAssertEqual(record.session.plannedDuration, 1400, accuracy: 0.001)
+            XCTAssertEqual(record.projectName, "New project")
+        }
+    }
+
+    func testFailedCheckpointPausesAndRetryDoesNotDuplicateSession() async throws {
+        try await MainActor.run {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("focus-lock-test-\(UUID().uuidString).sqlite3")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let store = try SQLiteStore(path: url.path)
+            var now = 0.0
+            let timer = try TimerController(store: store, defaults: nil, now: { now })
+            timer.toggle()
+            var blocker: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(url.path, &blocker), SQLITE_OK)
+            defer { sqlite3_close(blocker) }
+            XCTAssertEqual(sqlite3_exec(blocker, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+
+            now = 25
+            timer.skip()
+            XCTAssertTrue(timer.hasPendingSave)
+            XCTAssertEqual(timer.snapshot.phase, .shortBreak)
+            XCTAssertEqual(timer.snapshot.state, .ready)
+            XCTAssertEqual(sqlite3_exec(blocker, "COMMIT", nil, nil, nil), SQLITE_OK)
+
+            timer.retrySave()
+            timer.retrySave()
+            XCTAssertFalse(timer.hasPendingSave)
+            let records = try store.history()
+            XCTAssertEqual(records.count, 1)
+            XCTAssertEqual(records.first?.session.actualDuration, 25)
+            XCTAssertEqual(try store.segments(for: XCTUnwrap(records.first).id).count, 1)
+        }
+    }
+
+}
