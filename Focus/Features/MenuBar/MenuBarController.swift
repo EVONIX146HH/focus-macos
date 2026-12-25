@@ -8,9 +8,10 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let openMainWindow: () -> Void
     private let openHistory: () -> Void
     private let openAnalytics: () -> Void
+    private let openSettings: () -> Void
     private let statusItem: NSStatusItem
     private let font: NSFont
-    private let pillSize: NSSize
+    private var pillSize: NSSize
     private var popover: NSPopover?
     private var lastTimeText: String?
     private var lastPhase: TimerPhase?
@@ -18,13 +19,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     init(
         timer: TimerController, language: LanguageSettings,
         openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void,
-        openAnalytics: @escaping () -> Void
+        openAnalytics: @escaping () -> Void, openSettings: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
         self.openMainWindow = openMainWindow
         self.openHistory = openHistory
         self.openAnalytics = openAnalytics
+        self.openSettings = openSettings
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         self.font = font
         let titleWidth = ("00:00" as NSString).size(withAttributes: [.font: font]).width
@@ -53,6 +55,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         let timeText = snapshot.timeText
         guard timeText != lastTimeText || snapshot.phase != lastPhase,
               let button = statusItem.button else { return }
+        if lastTimeText?.count != timeText.count {
+            let width = ceil((timeText as NSString).size(withAttributes: [.font: font]).width) + 13
+            pillSize.width = width
+            statusItem.length = width + 7
+        }
         lastTimeText = timeText
         lastPhase = snapshot.phase
 
@@ -113,6 +120,10 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 openAnalytics: { [weak self] in
                     self?.popover?.performClose(nil)
                     self?.openAnalytics()
+                },
+                openSettings: { [weak self] in
+                    self?.popover?.performClose(nil)
+                    self?.openSettings()
                 }
             )
         )

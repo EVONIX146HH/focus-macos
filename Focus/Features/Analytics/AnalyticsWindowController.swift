@@ -5,25 +5,26 @@ import SwiftUI
 final class AnalyticsWindowController: NSObject, NSWindowDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
+    private let windowPresentation: WindowPresentation
     private let openTimer: () -> Void
     private let openHistory: () -> Void
     private var window: NSWindow?
 
     init(
         timer: TimerController, language: LanguageSettings,
+        windowPresentation: WindowPresentation,
         openTimer: @escaping () -> Void, openHistory: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
+        self.windowPresentation = windowPresentation
         self.openTimer = openTimer
         self.openHistory = openHistory
     }
 
     func show() {
-        NSApplication.shared.activate()
         if let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
+            windowPresentation.show(window)
             return
         }
 
@@ -45,11 +46,16 @@ final class AnalyticsWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         self.window = window
-        window.makeKeyAndOrderFront(nil)
+        windowPresentation.show(window)
+    }
+
+    func close() {
+        window?.close()
     }
 
     func windowWillClose(_ notification: Notification) {
         // This releases the chart and its year-sized data cache.
+        if let closing = notification.object as? NSWindow { windowPresentation.closed(closing) }
         window = nil
     }
 }

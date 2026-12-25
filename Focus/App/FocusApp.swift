@@ -7,7 +7,7 @@ struct FocusApp {
         let application = NSApplication.shared
         let delegate = AppDelegate()
         application.delegate = delegate
-        application.setActivationPolicy(.regular)
+        application.setActivationPolicy(.accessory)
         application.run()
         withExtendedLifetime(delegate) {}
     }
@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: MainWindowController?
     private var historyWindowController: HistoryWindowController?
     private var analyticsWindowController: AnalyticsWindowController?
+    private var settingsWindowController: SettingsWindowController?
+    private var hotKeys: GlobalHotKeys?
+    private let windowPresentation = WindowPresentation()
     private var benchmarkDatabaseURL: URL?
     private var isBenchmark = false
 
@@ -29,10 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let benchmarkRunning = arguments.contains("--benchmark-running")
         let benchmarkPopover = arguments.contains("--benchmark-popover")
         let benchmarkWindow = arguments.contains("--benchmark-window")
-        let benchmarkAnalytics = arguments.contains("--benchmark-analytics")
-        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics
+        let benchmarkCloseAnalytics = arguments.contains("--benchmark-close-analytics")
+        let benchmarkAnalytics = arguments.contains("--benchmark-analytics") || benchmarkCloseAnalytics
+        let benchmarkSettings = arguments.contains("--benchmark-settings")
+        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
+        let preferences = PreferencesStore(defaults: defaults)
+        let notifications = NotificationService(canConfigure: !isBenchmark)
+        let loginItem = LoginItemService(canConfigure: !isBenchmark)
+        let hotKeys = GlobalHotKeys(canConfigure: !isBenchmark)
+        self.hotKeys = hotKeys
         let timerController: TimerController
 
         do {
@@ -46,7 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 store = try SQLiteStore.applicationStore()
             }
-            timerController = try TimerController(store: store, defaults: defaults)
+            timerController = try TimerController(
+                store: store, defaults: defaults, configuration: preferences.value.intervals.configuration
+            )
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .critical
@@ -58,21 +70,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         self.timerController = timerController
-        historyWindowController = HistoryWindowController(timer: timerController, language: language)
+        preferences.onChange = { [weak timerController] old, new in
+            if old.intervals != new.intervals { timerController?.updateConfiguration(new.intervals.configuration) }
+        }
+        timerController.observeIntervalCompletion { [weak notifications, weak preferences, weak language] phase in
+            guard let preferences, let language else { return }
+            notifications?.intervalFinished(phase, preferences: preferences.value.notifications, language: language)
+        }
+        historyWindowController = HistoryWindowController(
+            timer: timerController, language: language, windowPresentation: windowPresentation
+        )
         let openHistory: () -> Void = { [weak self] in self?.historyWindowController?.show() }
         let openTimer: () -> Void = { [weak self] in self?.mainWindowController?.show() }
         let openAnalytics: () -> Void = { [weak self] in self?.analyticsWindowController?.show() }
+        let openSettings: () -> Void = { [weak self] in self?.settingsWindowController?.show() }
 
         mainWindowController = MainWindowController(
-            timer: timerController, language: language, openHistory: openHistory, openAnalytics: openAnalytics
+            timer: timerController, language: language, windowPresentation: windowPresentation,
+            openHistory: openHistory, openAnalytics: openAnalytics, openSettings: openSettings
         )
         analyticsWindowController = AnalyticsWindowController(
-            timer: timerController, language: language, openTimer: openTimer, openHistory: openHistory
+            timer: timerController, language: language, windowPresentation: windowPresentation,
+            openTimer: openTimer, openHistory: openHistory
+        )
+        settingsWindowController = SettingsWindowController(
+            preferences: preferences, language: language, notifications: notifications,
+            loginItem: loginItem, hotKeys: hotKeys, windowPresentation: windowPresentation
         )
         menuBarController = MenuBarController(
             timer: timerController, language: language,
-            openMainWindow: openTimer, openHistory: openHistory, openAnalytics: openAnalytics
+            openMainWindow: openTimer, openHistory: openHistory, openAnalytics: openAnalytics,
+            openSettings: openSettings
         )
+        hotKeys.onAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .toggle: self.timerController?.toggle()
+            case .reset: self.timerController?.reset()
+            case .skip: self.timerController?.skip()
+            case .openMenu:
+                NSApplication.shared.activate()
+                self.menuBarController?.showPopover()
+            case .analytics: self.analyticsWindowController?.show()
+            case .settings: self.settingsWindowController?.show()
+            }
+        }
+        hotKeys.configure(preferences.value.shortcuts)
 
         configureMainMenu(language: language)
         language.observeSelection { [weak self, weak language] in
@@ -87,7 +130,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if benchmarkAnalytics || arguments.contains("--show-analytics") {
             DispatchQueue.main.async { [weak self] in self?.analyticsWindowController?.show() }
-        } else if benchmarkWindow || !isBenchmark {
+            if benchmarkCloseAnalytics {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    self?.analyticsWindowController?.close()
+                }
+            }
+        } else if benchmarkSettings || arguments.contains("--show-settings") {
+            DispatchQueue.main.async { [weak self] in self?.settingsWindowController?.show() }
+        } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
         }
 
@@ -110,6 +160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let appMenu = NSMenu(title: "Focus")
         appMenu.addItem(withTitle: language.text("menu.about"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settingsItem = appMenu.addItem(withTitle: language.text("settings.title") + "…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: language.text("app.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem()
@@ -149,10 +202,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showTimer() { mainWindowController?.show() }
     @objc private func showAnalytics() { analyticsWindowController?.show() }
     @objc private func showHistory() { historyWindowController?.show() }
+    @objc private func showSettings() { settingsWindowController?.show() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !isBenchmark else { return false }
-        mainWindowController?.show()
+        if windowPresentation.hasWindows && flag { return true }
+        analyticsWindowController?.show()
         return false
     }
 
@@ -167,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        hotKeys?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let benchmarkDatabaseURL {
             try? FileManager.default.removeItem(at: benchmarkDatabaseURL)

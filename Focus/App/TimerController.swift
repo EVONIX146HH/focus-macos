@@ -17,12 +17,14 @@ final class TimerController {
 
     @ObservationIgnored private let store: SQLiteStore
     @ObservationIgnored private var engine: TimerEngine
+    @ObservationIgnored private var desiredConfiguration: TimerConfiguration
     @ObservationIgnored private var tracker: FocusSessionTracker
     @ObservationIgnored private let monotonicTime: () -> TimeInterval
     @ObservationIgnored private let wallTime: () -> Date
     @ObservationIgnored private let schedulesDisplayUpdates: Bool
     @ObservationIgnored private var displayTimer: Timer?
     @ObservationIgnored private var onSnapshotChange: ((TimerSnapshot) -> Void)?
+    @ObservationIgnored private var onIntervalFinished: ((TimerPhase) -> Void)?
     @ObservationIgnored private var pendingSave: PendingSave?
 
     private static let legacyCheckpointKey = "timer.checkpoint.v1"
@@ -37,10 +39,12 @@ final class TimerController {
     init(
         store: SQLiteStore,
         defaults: UserDefaults? = .standard,
+        configuration: TimerConfiguration = .standard,
         now: (() -> TimeInterval)? = nil,
         date: @escaping () -> Date = Date.init
     ) throws {
         self.store = store
+        desiredConfiguration = configuration
         let origin = ContinuousClock.now
         monotonicTime = now ?? {
             let elapsed = origin.duration(to: ContinuousClock.now).components
@@ -54,7 +58,10 @@ final class TimerController {
         let stored = try store.loadTimerState()
         let legacy = defaults?.data(forKey: Self.legacyCheckpointKey)
             .flatMap { try? JSONDecoder().decode(TimerCheckpoint.self, from: $0) }
-        let engine = TimerEngine(checkpoint: stored?.checkpoint ?? legacy)
+        var checkpoint = stored?.checkpoint ?? legacy
+        // Older app versions always used the original fixed duration settings.
+        if checkpoint?.configuration == nil { checkpoint?.configuration = .standard }
+        let engine = TimerEngine(configuration: configuration, checkpoint: checkpoint)
         self.engine = engine
         let initialSnapshot = engine.snapshot(at: 0)
         snapshot = initialSnapshot
@@ -74,7 +81,7 @@ final class TimerController {
 
         // Migrate the previous UserDefaults checkpoint once, preserving its
         // remaining time but never attributing work that was not recorded.
-        if stored == nil || stored?.checkpoint.state == .running || stored?.selectedProjectID != selectedProjectID {
+        if stored == nil || stored?.checkpoint != engine.checkpoint(at: monotonicTime()) || stored?.selectedProjectID != selectedProjectID {
             try store.saveTimer(makeState(at: monotonicTime()), session: tracker.session)
         }
     }
@@ -85,6 +92,23 @@ final class TimerController {
     func observeSnapshot(_ observer: @escaping (TimerSnapshot) -> Void) {
         onSnapshotChange = observer
         observer(snapshot)
+    }
+
+    func observeIntervalCompletion(_ observer: @escaping (TimerPhase) -> Void) {
+        onIntervalFinished = observer
+    }
+
+    func updateConfiguration(_ configuration: TimerConfiguration) {
+        guard configuration.isValid else { return }
+        desiredConfiguration = configuration
+        applyConfigurationIfReady()
+    }
+
+    private func applyConfigurationIfReady() {
+        guard !hasPendingSave else { return }
+        var next = engine
+        guard next.applyConfiguration(desiredConfiguration) else { return }
+        commit(next, tracker: tracker, session: nil, segment: nil, at: monotonicTime())
     }
 
     func toggle() {
@@ -145,11 +169,13 @@ final class TimerController {
     @discardableResult
     private func finishIfDue(at now: TimeInterval) -> Bool {
         guard !hasPendingSave else { return false }
+        let completedPhase = engine.phase
         var next = engine
         guard next.advanceIfFinished(at: now) else { return false }
         var nextTracker = tracker
         let result = nextTracker.finish(remaining: 0, at: wallTime(), completed: true)
         commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
+        onIntervalFinished?(completedPhase)
         return true
     }
 
@@ -259,6 +285,7 @@ final class TimerController {
             hasPendingSave = false
             storageError = false
             updateProjectAvailability()
+            applyConfigurationIfReady()
         } catch { report(error) }
     }
 
@@ -285,6 +312,8 @@ final class TimerController {
         session: FocusSession?, segment: FocusSegment?, at now: TimeInterval
     ) {
         var next = candidate
+        let recalculateBreak = engine.phase == .focus && next.phase != .focus && engine.state != .ready
+        _ = next.applyConfiguration(desiredConfiguration, recalculateBreak: recalculateBreak)
         var nextTracker = candidateTracker
         var state = StoredTimerState(
             checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,

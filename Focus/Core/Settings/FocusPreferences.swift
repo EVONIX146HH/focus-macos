@@ -1,0 +1,146 @@
+import Foundation
+import Observation
+
+struct IntervalPreferences: Codable, Equatable, Sendable {
+    var focusMinutes = 25
+    var shortBreakMinutes = 5
+    var longBreakMinutes = 15
+    var sessionsPerCycle = 4
+
+    static let minuteRange = 1...180
+    static let cycleRange = 1...20
+
+    var configuration: TimerConfiguration {
+        let values = normalized
+        return TimerConfiguration(
+            focusDuration: Double(values.focusMinutes * 60),
+            shortBreakDuration: Double(values.shortBreakMinutes * 60),
+            longBreakDuration: Double(values.longBreakMinutes * 60),
+            focusSessionsPerCycle: values.sessionsPerCycle
+        )
+    }
+
+    var normalized: Self {
+        func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
+            min(range.upperBound, max(range.lowerBound, value))
+        }
+        return Self(
+            focusMinutes: clamp(focusMinutes, to: Self.minuteRange),
+            shortBreakMinutes: clamp(shortBreakMinutes, to: Self.minuteRange),
+            longBreakMinutes: clamp(longBreakMinutes, to: Self.minuteRange),
+            sessionsPerCycle: clamp(sessionsPerCycle, to: Self.cycleRange)
+        )
+    }
+}
+
+struct NotificationPreferences: Codable, Equatable, Sendable {
+    var enabled = false
+    var focusFinished = true
+    var breakFinished = true
+    var sound = true
+
+    func includes(_ phase: TimerPhase) -> Bool {
+        enabled && (phase == .focus ? focusFinished : breakFinished)
+    }
+}
+
+enum ShortcutAction: String, Codable, Hashable, CaseIterable, Sendable {
+    case toggle, reset, skip, openMenu, analytics, settings
+
+    var localizationKey: String { "settings.shortcut." + rawValue }
+
+    var registrationID: UInt32 {
+        switch self {
+        case .toggle: 1
+        case .reset: 2
+        case .skip: 3
+        case .openMenu: 4
+        case .analytics: 5
+        case .settings: 6
+        }
+    }
+}
+
+struct ShortcutModifiers: OptionSet, Codable, Hashable, Sendable {
+    let rawValue: UInt32
+    static let control = Self(rawValue: 1 << 0)
+    static let option = Self(rawValue: 1 << 1)
+    static let shift = Self(rawValue: 1 << 2)
+    static let command = Self(rawValue: 1 << 3)
+
+    var display: String {
+        [(Self.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+            .filter { contains($0.0) }
+            .map(\.1)
+            .joined()
+    }
+}
+
+struct KeyShortcut: Codable, Hashable, Sendable {
+    let keyCode: UInt32
+    let modifiers: ShortcutModifiers
+    let keyLabel: String
+
+    var display: String { modifiers.display + keyLabel }
+    var isValid: Bool {
+        keyCode <= 127 && modifiers.rawValue & ~UInt32(15) == 0 &&
+        !modifiers.intersection([.control, .option, .command]).isEmpty && !keyLabel.isEmpty
+    }
+
+    func matches(_ other: Self) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
+}
+
+struct FocusPreferences: Codable, Equatable, Sendable {
+    var intervals = IntervalPreferences()
+    var notifications = NotificationPreferences()
+    var shortcuts: [ShortcutAction: KeyShortcut] = [:]
+
+    var normalized: Self {
+        var result = self
+        result.intervals = intervals.normalized
+        for action in ShortcutAction.allCases {
+            guard let shortcut = result.shortcuts[action], shortcut.isValid else {
+                result.shortcuts.removeValue(forKey: action)
+                continue
+            }
+            if ShortcutAction.allCases.prefix(while: { $0 != action }).contains(where: {
+                result.shortcuts[$0]?.matches(shortcut) == true
+            }) {
+                result.shortcuts.removeValue(forKey: action)
+            }
+        }
+        return result
+    }
+}
+
+@MainActor
+@Observable
+final class PreferencesStore {
+    private static let key = "focus.preferences.v1"
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored var onChange: ((FocusPreferences, FocusPreferences) -> Void)?
+
+    private(set) var value: FocusPreferences
+
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        value = (defaults?.data(forKey: Self.key)
+            .flatMap { try? JSONDecoder().decode(FocusPreferences.self, from: $0) }
+            ?? FocusPreferences()).normalized
+    }
+
+    func update(_ change: (inout FocusPreferences) -> Void) {
+        let old = value
+        var next = old
+        change(&next)
+        next = next.normalized
+        guard next != old else { return }
+        value = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults?.set(data, forKey: Self.key)
+        }
+        onChange?(old, next)
+    }
+}

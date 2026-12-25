@@ -130,10 +130,20 @@ struct TimerCycleIndicator: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(0..<presentation.focusSessionsPerCycle, id: \.self) { index in
-                Circle()
-                    .fill(index < presentation.completedFocusSessions ? .white : .white.opacity(0.28))
-                    .frame(width: 7, height: 7)
+            if presentation.focusSessionsPerCycle <= 8 {
+                ForEach(0..<presentation.focusSessionsPerCycle, id: \.self) { index in
+                    Circle()
+                        .fill(index < presentation.completedFocusSessions ? .white : .white.opacity(0.28))
+                        .frame(width: 7, height: 7)
+                }
+            } else {
+                Capsule()
+                    .fill(.white.opacity(0.28))
+                    .frame(width: 66, height: 5)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(.white)
+                            .frame(width: 66 * CGFloat(presentation.completedFocusSessions) / CGFloat(presentation.focusSessionsPerCycle))
+                    }
             }
             Text(language.text("timer.cycle", presentation.completedFocusSessions, presentation.focusSessionsPerCycle))
                 .font(.caption)

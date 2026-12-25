@@ -1,0 +1,261 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    let preferences: PreferencesStore
+    let language: LanguageSettings
+    let notifications: NotificationService
+    let loginItem: LoginItemService
+    let hotKeys: GlobalHotKeys
+
+    @State private var tab: SettingsTab = .timer
+    @State private var shortcutError: ShortcutAssignmentResult?
+
+    private enum SettingsTab: Hashable {
+        case general, timer, notifications, shortcuts
+    }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            general
+                .tabItem { Label(language.text("settings.general"), systemImage: "gearshape") }
+                .tag(SettingsTab.general)
+            timer
+                .tabItem { Label(language.text("settings.timer"), systemImage: "timer") }
+                .tag(SettingsTab.timer)
+            notificationSettings
+                .tabItem { Label(language.text("settings.notifications"), systemImage: "bell") }
+                .tag(SettingsTab.notifications)
+            shortcuts
+                .tabItem { Label(language.text("settings.shortcuts"), systemImage: "keyboard") }
+                .tag(SettingsTab.shortcuts)
+        }
+        .padding(12)
+        .frame(minWidth: 570, minHeight: 425)
+        .onAppear(perform: refreshSystemSettings)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshSystemSettings()
+        }
+        .onChange(of: tab) { _, next in
+            if next != .shortcuts { hotKeys.resumeAfterRecording() }
+        }
+    }
+
+    private var general: some View {
+        Form {
+            Section(language.text("settings.appearance")) {
+                Picker(language.text("language.title"), selection: Binding(
+                    get: { language.selection },
+                    set: { language.select($0) }
+                )) {
+                    ForEach(AppLanguage.allCases, id: \.self) { item in
+                        Text(item == .system ? language.text("language.system") : item.displayName)
+                            .tag(item)
+                    }
+                }
+                LabeledContent(language.text("settings.menuBar"), value: language.text("settings.menuBar.on"))
+                Text(language.text("settings.menuBar.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(language.text("settings.dock.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section(language.text("settings.startup")) {
+                Toggle(language.text("settings.login.toggle"), isOn: Binding(
+                    get: { loginItem.isRegistered },
+                    set: { loginItem.setEnabled($0) }
+                ))
+                .disabled(!loginItem.canConfigure)
+                LabeledContent(language.text("settings.status"), value: loginStatus)
+                Text(language.text("settings.login.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if loginItem.failed {
+                    Text(language.text("settings.login.error")).foregroundStyle(.red).font(.caption)
+                }
+                if loginItem.state == .requiresApproval || loginItem.failed || loginItem.state == .unavailable {
+                    Button(language.text("settings.login.openSystem")) { loginItem.openSystemSettings() }
+                        .disabled(!loginItem.canConfigure)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var loginStatus: String {
+        switch loginItem.state {
+        case .disabled: language.text("settings.login.disabled")
+        case .enabled: language.text("settings.login.enabled")
+        case .requiresApproval: language.text("settings.login.approval")
+        case .unavailable: language.text("settings.login.unavailable")
+        }
+    }
+
+    private var timer: some View {
+        Form {
+            Section(language.text("settings.intervals")) {
+                numberRow("phase.focus", binding: binding(\.intervals.focusMinutes),
+                          range: IntervalPreferences.minuteRange, unit: "settings.minutes")
+                numberRow("phase.shortBreak", binding: binding(\.intervals.shortBreakMinutes),
+                          range: IntervalPreferences.minuteRange, unit: "settings.minutes")
+                numberRow("phase.longBreak", binding: binding(\.intervals.longBreakMinutes),
+                          range: IntervalPreferences.minuteRange, unit: "settings.minutes")
+            }
+            Section(language.text("settings.cycle")) {
+                numberRow("settings.cycle.count", binding: binding(\.intervals.sessionsPerCycle),
+                          range: IntervalPreferences.cycleRange, unit: nil)
+                Text(language.text("settings.intervals.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(language.text("settings.timer.defaults")) {
+                    preferences.update { $0.intervals = IntervalPreferences() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func numberRow(
+        _ title: String, binding: Binding<Int>, range: ClosedRange<Int>, unit: String?
+    ) -> some View {
+        LabeledContent(language.text(title)) {
+            HStack(spacing: 8) {
+                TextField(language.text(title), value: binding, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 56)
+                    .accessibilityLabel(language.text(title))
+                if let unit {
+                    Text(language.text(unit)).font(.caption).foregroundStyle(.secondary)
+                }
+                Stepper(language.text(title), value: binding, in: range)
+                    .labelsHidden()
+            }
+        }
+    }
+
+    private var notificationSettings: some View {
+        Form {
+            Section(language.text("settings.notifications")) {
+                Toggle(language.text("settings.notification.enable"), isOn: Binding(
+                    get: { preferences.value.notifications.enabled },
+                    set: { enabled in
+                        preferences.update { $0.notifications.enabled = enabled }
+                        if enabled { notifications.requestPermission() }
+                    }
+                ))
+                .disabled(!notifications.canConfigure)
+
+                Toggle(language.text("settings.notification.focus"), isOn: binding(\.notifications.focusFinished))
+                    .disabled(!preferences.value.notifications.enabled)
+                Toggle(language.text("settings.notification.break"), isOn: binding(\.notifications.breakFinished))
+                    .disabled(!preferences.value.notifications.enabled)
+                Toggle(language.text("settings.notification.sound"), isOn: binding(\.notifications.sound))
+                    .disabled(!preferences.value.notifications.enabled)
+                LabeledContent(language.text("settings.status"), value: notificationStatus)
+
+                if notifications.permission == .denied {
+                    Text(language.text("settings.notification.denied.detail"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if notifications.failed {
+                    Text(language.text("settings.notification.error")).font(.caption).foregroundStyle(.red)
+                }
+                if preferences.value.notifications.enabled && notifications.permission == .notDetermined {
+                    Button(language.text("settings.notification.request")) { notifications.requestPermission() }
+                        .disabled(!notifications.canConfigure)
+                }
+                Button(language.text("settings.notification.test")) {
+                    notifications.test(preferences: preferences.value.notifications, language: language)
+                }
+                .disabled(!preferences.value.notifications.enabled || notifications.permission != .authorized)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var notificationStatus: String {
+        switch notifications.permission {
+        case .unknown: language.text("settings.notification.unknown")
+        case .notDetermined: language.text("settings.notification.notDetermined")
+        case .authorized: language.text("settings.notification.authorized")
+        case .denied: language.text("settings.notification.denied")
+        }
+    }
+
+    private var shortcuts: some View {
+        Form {
+            Section(language.text("settings.shortcuts")) {
+                ForEach(ShortcutAction.allCases, id: \.self) { action in
+                    LabeledContent(language.text(action.localizationKey)) {
+                        HStack(spacing: 8) {
+                            if hotKeys.unavailable.contains(action) {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .foregroundStyle(.orange)
+                                    .help(language.text("settings.shortcut.unavailable"))
+                            }
+                            ShortcutRecorder(
+                                shortcut: preferences.value.shortcuts[action],
+                                language: language,
+                                onBegin: {
+                                    shortcutError = nil
+                                    hotKeys.suspendForRecording()
+                                },
+                                onEnd: { hotKeys.resumeAfterRecording() },
+                                onRecord: { shortcut in
+                                    let result = hotKeys.assign(shortcut, to: action, preferences: preferences)
+                                    shortcutError = result == .success ? nil : result
+                                },
+                                onInvalid: { shortcutError = .invalid }
+                            )
+                            .frame(width: 132, height: 25)
+                            Button {
+                                let result = hotKeys.assign(nil, to: action, preferences: preferences)
+                                shortcutError = result == .success ? nil : result
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(language.text("settings.shortcut.clear"))
+                            .disabled(preferences.value.shortcuts[action] == nil)
+                        }
+                    }
+                }
+                Text(language.text("settings.shortcut.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let shortcutError {
+                    Text(shortcutErrorText(shortcutError))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func shortcutErrorText(_ result: ShortcutAssignmentResult) -> String {
+        switch result {
+        case .invalid: language.text("settings.shortcut.invalid")
+        case .duplicate: language.text("settings.shortcut.duplicate")
+        case .unavailable: language.text("settings.shortcut.unavailable")
+        case .success: ""
+        }
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<FocusPreferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { preferences.value[keyPath: keyPath] },
+            set: { value in preferences.update { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func refreshSystemSettings() {
+        loginItem.refresh()
+        notifications.refresh()
+    }
+}

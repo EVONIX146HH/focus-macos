@@ -5,18 +5,18 @@ import SwiftUI
 final class HistoryWindowController: NSObject, NSWindowDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
+    private let windowPresentation: WindowPresentation
     private var window: NSWindow?
 
-    init(timer: TimerController, language: LanguageSettings) {
+    init(timer: TimerController, language: LanguageSettings, windowPresentation: WindowPresentation) {
         self.timer = timer
         self.language = language
+        self.windowPresentation = windowPresentation
     }
 
     func show() {
         if let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            NSApplication.shared.activate()
+            windowPresentation.show(window)
             return
         }
 
@@ -35,11 +35,11 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         self.window = window
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        windowPresentation.show(window)
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow { windowPresentation.closed(closing) }
         window = nil
     }
 }

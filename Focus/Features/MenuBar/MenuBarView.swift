@@ -6,6 +6,7 @@ struct MenuBarView: View {
     let openMainWindow: () -> Void
     let openHistory: () -> Void
     let openAnalytics: () -> Void
+    let openSettings: () -> Void
 
     private var presentation: TimerPresentation { timer.presentation }
 
@@ -50,7 +51,14 @@ struct MenuBarView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(language.text("history.title"))
                 .help(language.text("history.title"))
-                LanguageMenu(language: language)
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape")
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("settings.title"))
+                .help(language.text("settings.title"))
                 Button {
                     NSApplication.shared.terminate(nil)
                 } label: {

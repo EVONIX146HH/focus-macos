@@ -5,33 +5,37 @@ import SwiftUI
 final class MainWindowController: NSObject, NSWindowDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
+    private let windowPresentation: WindowPresentation
     private let openHistory: () -> Void
     private let openAnalytics: () -> Void
+    private let openSettings: () -> Void
     private var window: NSWindow?
 
     init(
         timer: TimerController, language: LanguageSettings,
-        openHistory: @escaping () -> Void, openAnalytics: @escaping () -> Void
+        windowPresentation: WindowPresentation,
+        openHistory: @escaping () -> Void, openAnalytics: @escaping () -> Void,
+        openSettings: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
+        self.windowPresentation = windowPresentation
         self.openHistory = openHistory
         self.openAnalytics = openAnalytics
+        self.openSettings = openSettings
     }
 
     func show() {
         timer.refresh()
-        NSApplication.shared.activate()
 
         if let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            NSApplication.shared.activate()
+            windowPresentation.show(window)
             return
         }
 
         let hosting = NSHostingController(rootView: MainTimerView(
-            timer: timer, language: language, openHistory: openHistory, openAnalytics: openAnalytics
+            timer: timer, language: language, openHistory: openHistory,
+            openAnalytics: openAnalytics, openSettings: openSettings
         ))
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 510, height: 450),
@@ -49,12 +53,12 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         self.window = window
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        windowPresentation.show(window)
     }
 
     func windowWillClose(_ notification: Notification) {
         // The menu-bar timer owns the running session. Release the window and view tree.
+        if let closing = notification.object as? NSWindow { windowPresentation.closed(closing) }
         window = nil
     }
 }

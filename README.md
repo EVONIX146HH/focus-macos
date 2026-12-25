@@ -4,23 +4,24 @@ A lightweight native Pomodoro timer for macOS. Focus is built with Swift, AppKit
 
 ## Features
 
-- 25/5/15-minute Pomodoro intervals, with a long break after four completed focus sessions.
+- Configurable focus, short break and long break durations (25/5/15 minutes by default), with a configurable number of focus sessions per cycle (four by default).
 - Start, pause, resume, reset, skip, and select an interval before starting.
 - An Aurora timer window and compact menu-bar popover with native Liquid Glass controls.
 - A color-coded countdown in the system menu bar (purple for focus, teal for breaks).
-- English (default), Russian and system-language options. Change languages in the globe menu without restarting.
+- English (default), Russian and system-language options. Change languages in Settings without restarting.
 - Automatic light and dark appearance, pause when the Mac goes to sleep, and local timer checkpoint recovery.
 - Shared project selection in the menu-bar popover and the main window, with project creation, editing, colors and reversible archiving.
 - A local SQLite history of completed and ended-early focus sessions, including sessions without a project and their actual active durations.
 - Crystal analytics for day, week, month and year, with project breakdowns, period navigation and an interactive annual activity heatmap.
-- A regular macOS application with a Dock icon, keyboard window shortcuts and a timer window that opens on launch. Closing windows keeps the countdown available in the menu bar.
+- A menu-bar-first macOS app with no Dock icon while its windows are closed. Opening Analytics, Settings, History or the timer window temporarily shows the app in the Dock.
+- Optional native notifications and sound, configurable system-wide keyboard shortcuts, and launch at login.
 - No third-party dependencies.
 
 ## Getting started
 
 Requires macOS 26+ and Xcode 26+.
 
-Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. The Aurora timer window opens automatically. Click the countdown in the menu bar for compact controls.
+Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Focus starts quietly in the menu bar. Click the countdown for timer controls and the gear for Settings. The Dock icon appears only while a full application window is open.
 
 Build and test from a terminal:
 
@@ -35,23 +36,37 @@ The history button (clock with circular arrow) opens the saved focus-session lis
 
 Open **Analytics** (bar chart icon) from either the timer window or the menu-bar popover. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
+On a second launch of the already-running application from Finder or Spotlight, Focus opens Analytics. Closing the last full window returns to menu-bar-only mode.
+
 Run the built application without Xcode. You can copy `Focus.app` to your Applications folder and launch it from Finder or Spotlight:
 
 ```sh
 open DerivedData/Build/Products/Release/Focus.app
 ```
 
+## Settings
+
+Click the gear in the menu-bar popover or timer window. The application menu also offers Settings (⌘,).
+
+- **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
+- **Notifications:** enable completion notifications, choose focus/break completion and sound, and send a test notification. The app asks for system permission only when explicitly enabled. Skipped and reset intervals do not generate completion notifications.
+- **Shortcuts:** record a combination for Start/Pause, Reset, Skip, the menu-bar timer, Analytics or Settings. Shortcuts are initially unassigned. Duplicate or unavailable combinations are rejected. System-wide hot keys use Carbon registration without an accessibility event tap.
+- **General:** select a language and turn on launch at login. Focus starts quietly in the menu bar. The login item uses SMAppService and may require approval in System Settings → Login Items.
+
 ## Architecture
 
 - `Focus/Core/Timer`: pure timer state machine using monotonic time and actual focus-segment tracking.
 - `Focus/Core/Storage`: one local SQLite connection, versioned schema, project/session models and transactional timer checkpoints.
 - `Focus/Core/Analytics`: calendar-aware, project-filtered aggregation of confirmed active segments.
+- `Focus/Core/Settings`: validated Codable preferences stored in UserDefaults.
+- `Focus/Services`: native window activation, local notifications, registered global shortcuts and the system login item.
 - `Focus/App`: application lifecycle, shared timer/project controller and language settings.
 - `Focus/Features/MenuBar`: a fixed-width AppKit status item and on-demand SwiftUI popover.
 - `Focus/Features/MainWindow`: a lazily created native window that shares the menu-bar timer.
 - `Focus/Features/Projects`: shared project picker and native project editor.
 - `Focus/Features/History`: history window, queried on demand when opened or when a session changes.
 - `Focus/Features/Analytics`: on-demand Crystal dashboard using Swift Charts and a lightweight Canvas heatmap.
+- `Focus/Features/Settings`: native settings tabs and shortcut recorder.
 - `Focus/DesignSystem`: reusable Aurora gradients and timer controls.
 - `Focus/Resources`: English and Russian localization resources.
 - `Tests`: deterministic timer, SQLite and analytics tests, including interval recovery, archived projects, period boundaries, daylight-saving transitions and schema migration.
@@ -74,7 +89,7 @@ For repeatable Release measurements, launch with an isolated temporary SQLite da
 open -n DerivedData/Build/Products/Release/Focus.app --args --benchmark-running
 ```
 
-Use `--benchmark-idle` for the idle mode. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
+Use `--benchmark-idle` for the idle mode. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
 
 ### Baseline (0.1.0, December 25, 2026)
 
@@ -127,8 +142,22 @@ Release bundle size: approximately 4.1 MB, including the app icon. The timer vie
 ## Roadmap
 
 - Focus goals and additional calendar insights.
-- User-configurable intervals, notifications and keyboard shortcuts.
+- Session editing and enhanced insights.
 
 ## Русский
 
-Focus — лёгкий нативный Pomodoro-таймер для macOS 26 и новее. Откройте `Focus.xcodeproj` в Xcode, запустите схему Focus и нажмите на таймер в строке меню. Через значок глобуса можно выбрать английский, русский или системный язык. Выберите проект перед запуском таймера. Проекты и история сессий сохраняются в локальной SQLite-базе. Кнопка с диаграммой открывает аналитику Crystal за день, неделю, месяц и год, с разбивкой по проектам и картой активности. Приложение запускается обычным способом из папки Applications.
+Focus — лёгкий нативный Pomodoro-таймер для macOS 26 и новее. Откройте `Focus.xcodeproj` в Xcode, запустите схему Focus и нажмите на таймер в строке меню. Через значок шестерёнки откройте настройки языка, интервалов, уведомлений, сочетаний клавиш и автозапуска. Выберите проект перед запуском таймера. Проекты и история сессий сохраняются в локальной SQLite-базе. Кнопка с диаграммой открывает аналитику Crystal за день, неделю, месяц и год, с разбивкой по проектам и картой активности. Приложение запускается обычным способом из папки Applications и работает в строке меню. Иконка в Dock появляется только на время открытых окон.
+
+### 0.5.0 (Settings and menu-bar-first lifecycle)
+
+Release on the same Mac, with a seven-second warm-up and five two-second CPU measurements after discarding the initial sample.
+
+| Mode | CPU | Physical memory | Dock policy |
+| --- | --- | --- | --- |
+| Idle | 0.0–0.1% | 17 MB | Accessory |
+| Active countdown, menu bar only | 1.1–1.8% (1.5% average) | 17–18 MB | Accessory |
+| Active countdown, populated analytics open | 1.5–1.8% (1.7% average) | 43–45 MB | Regular |
+| Active countdown, analytics closed | 1.4–2.7% (2.0% average) | 37–41 MB | Accessory |
+| Settings open, timer idle | 0.0–3.9% (1.0% average) | 42 MB | Regular |
+
+Release bundle size: approximately 5.2 MB. Physical memory can remain higher after a window closes because loaded native frameworks and caches remain resident. Preferences are saved on changes; registered hot keys, native notifications and login items do not need a polling loop.

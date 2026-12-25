@@ -12,7 +12,7 @@ enum TimerRunState: String, Codable, Equatable, Sendable {
     case paused
 }
 
-struct TimerConfiguration: Equatable, Sendable {
+struct TimerConfiguration: Codable, Equatable, Sendable {
     let focusDuration: TimeInterval
     let shortBreakDuration: TimeInterval
     let longBreakDuration: TimeInterval
@@ -35,6 +35,12 @@ struct TimerConfiguration: Equatable, Sendable {
         self.shortBreakDuration = shortBreakDuration
         self.longBreakDuration = longBreakDuration
         self.focusSessionsPerCycle = focusSessionsPerCycle
+    }
+
+    var isValid: Bool {
+        [focusDuration, shortBreakDuration, longBreakDuration].allSatisfy {
+            $0.isFinite && $0 > 0 && $0 <= 24 * 60 * 60
+        } && (1...100).contains(focusSessionsPerCycle)
     }
 
     func duration(of phase: TimerPhase) -> TimeInterval {
@@ -89,11 +95,13 @@ struct TimerCheckpoint: Codable, Equatable, Sendable {
     let state: TimerRunState
     let remainingDuration: TimeInterval
     let completedFocusSessions: Int
+    // Optional for checkpoints written by versions before configurable timers.
+    var configuration: TimerConfiguration? = nil
 }
 
 /// Pure timer state machine. All supplied instants use the same monotonic time scale.
 struct TimerEngine {
-    let configuration: TimerConfiguration
+    private(set) var configuration: TimerConfiguration
     private(set) var phase: TimerPhase = .focus
     private(set) var state: TimerRunState = .ready
     private(set) var completedFocusSessions = 0
@@ -108,19 +116,23 @@ struct TimerEngine {
         self.configuration = configuration
         remainingAtAnchor = configuration.focusDuration
 
-        guard let checkpoint,
+        guard let checkpoint else { return }
+        let restoredConfiguration = checkpoint.configuration ?? configuration
+        guard restoredConfiguration.isValid,
               checkpoint.remainingDuration.isFinite,
               checkpoint.remainingDuration > 0,
-              checkpoint.remainingDuration <= configuration.duration(of: checkpoint.phase),
-              (0...configuration.focusSessionsPerCycle).contains(checkpoint.completedFocusSessions)
+              checkpoint.remainingDuration <= restoredConfiguration.duration(of: checkpoint.phase),
+              (0...restoredConfiguration.focusSessionsPerCycle).contains(checkpoint.completedFocusSessions)
         else { return }
 
+        self.configuration = restoredConfiguration
         phase = checkpoint.phase
         remainingAtAnchor = checkpoint.remainingDuration
         completedFocusSessions = checkpoint.completedFocusSessions
         // An interrupted process cannot reliably establish how much work happened
         // after its last checkpoint. Restore running sessions as paused.
         state = checkpoint.state == .running ? .paused : checkpoint.state
+        if state == .ready { applyConfiguration(configuration) }
     }
 
     func remaining(at now: TimeInterval) -> TimeInterval {
@@ -144,8 +156,25 @@ struct TimerEngine {
             phase: phase,
             state: state,
             remainingDuration: remaining(at: now),
-            completedFocusSessions: completedFocusSessions
+            completedFocusSessions: completedFocusSessions,
+            configuration: configuration
         )
+    }
+
+    /// Settings affect the next ready interval, never elapsed work in a
+    /// running or paused session. Re-evaluate the next break after a focus end.
+    @discardableResult
+    mutating func applyConfiguration(_ next: TimerConfiguration, recalculateBreak: Bool = false) -> Bool {
+        guard state == .ready, next.isValid, configuration != next else { return false }
+        configuration = next
+        completedFocusSessions = min(completedFocusSessions, next.focusSessionsPerCycle)
+        if recalculateBreak {
+            phase = completedFocusSessions >= next.focusSessionsPerCycle ? .longBreak : .shortBreak
+        } else if phase != .longBreak && completedFocusSessions >= next.focusSessionsPerCycle {
+            phase = .longBreak
+        }
+        reset()
+        return true
     }
 
     mutating func start(at now: TimeInterval) {

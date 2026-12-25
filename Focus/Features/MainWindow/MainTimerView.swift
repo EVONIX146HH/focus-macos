@@ -5,6 +5,7 @@ struct MainTimerView: View {
     let language: LanguageSettings
     let openHistory: () -> Void
     let openAnalytics: () -> Void
+    let openSettings: () -> Void
 
     private var presentation: TimerPresentation { timer.presentation }
 
@@ -34,9 +35,16 @@ struct MainTimerView: View {
                 .help(language.text("history.title"))
                 .accessibilityLabel(language.text("history.title"))
 
-                LanguageMenu(language: language)
-                    .padding(8)
-                    .glassEffect(in: .capsule)
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(.white)
+                        .padding(9)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: .capsule)
+                .help(language.text("settings.title"))
+                .accessibilityLabel(language.text("settings.title"))
             }
             .padding(.horizontal, 22)
             .padding(.top, 8)
