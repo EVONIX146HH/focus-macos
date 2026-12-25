@@ -30,7 +30,7 @@ final class LanguageSettings {
     private static let key = "appearance.language"
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let bundles: [String: Bundle]
-    @ObservationIgnored var onSelectionChange: (() -> Void)?
+    @ObservationIgnored private var selectionObservers: [() -> Void] = []
 
     private(set) var selection: AppLanguage
 
@@ -48,7 +48,11 @@ final class LanguageSettings {
         guard selection != language else { return }
         selection = language
         defaults?.set(language.rawValue, forKey: Self.key)
-        onSelectionChange?()
+        selectionObservers.forEach { $0() }
+    }
+
+    func observeSelection(_ observer: @escaping () -> Void) {
+        selectionObservers.append(observer)
     }
 
     func text(_ key: String) -> String {
@@ -58,6 +62,18 @@ final class LanguageSettings {
 
     func text(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: text(key), locale: Locale(identifier: selection.localization), arguments: arguments)
+    }
+
+    func duration(_ duration: TimeInterval) -> String {
+        let seconds = Int(max(0, duration))
+        if seconds == 0 && duration > 0 { return text("history.lessThanSecond") }
+        if seconds >= 3600 {
+            return text("history.duration.hours", seconds / 3600, seconds % 3600 / 60)
+        }
+        if seconds >= 60 {
+            return text("history.duration.minutes", seconds / 60, seconds % 60)
+        }
+        return text("history.duration.seconds", seconds)
     }
 
     func phase(_ phase: TimerPhase) -> String {

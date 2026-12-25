@@ -1,0 +1,422 @@
+import Charts
+import SwiftUI
+
+private struct CrystalSurface: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(15)
+            .background {
+                RoundedRectangle(cornerRadius: 13)
+                    .fill(colorScheme == .dark ? .white.opacity(0.045) : .white.opacity(0.75))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 13)
+                            .strokeBorder(colorScheme == .dark ? .white.opacity(0.10) : .white.opacity(0.9), lineWidth: 1)
+                    }
+            }
+    }
+}
+
+struct AnalyticsView: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    let openTimer: () -> Void
+    let openHistory: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var period: AnalyticsPeriod = .week
+    @State private var anchor = Date()
+    @State private var filter: AnalyticsFilter = .all
+    @State private var cachedSegments: [AnalyticsSegment] = []
+    @State private var loadedInterval: DateInterval?
+    @State private var report: AnalyticsReport?
+    @State private var loadFailed = false
+    @State private var calendar = Calendar.current
+
+    private var locale: Locale { Locale(identifier: language.selection.localization) }
+    private var range: DateInterval { AnalyticsService.interval(for: period, anchor: anchor, calendar: calendar) }
+    private var title: String {
+        switch filter {
+        case .all: language.text("analytics.title")
+        case .unassigned: language.text("project.none")
+        case let .project(id): timer.projects.first { $0.id == id }?.name ?? language.text("analytics.title")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    toolbar
+                    if loadFailed {
+                        ContentUnavailableView {
+                            Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
+                        } actions: {
+                            Button(language.text("storage.retry")) { reload(force: true) }
+                        }
+                    } else if let report {
+                        metricCards(report)
+                        HStack(alignment: .top, spacing: 12) {
+                            chart(report)
+                                .frame(maxWidth: .infinity)
+                            projectBreakdown(report)
+                                .frame(width: 218)
+                        }
+                        ActivityHeatmapView(
+                            heatmap: report.heatmap, language: language, calendar: calendar,
+                            selectedDay: period == .day ? anchor : nil
+                        ) { date in
+                            anchor = date
+                            period = .day
+                        }
+                        .modifier(CrystalSurface())
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .frame(minWidth: 820, minHeight: 565)
+        .background {
+            LinearGradient(
+                colors: colorScheme == .dark
+                    ? [Color(red: 0.17, green: 0.21, blue: 0.29), Color(red: 0.11, green: 0.15, blue: 0.21)]
+                    : [Color(red: 0.95, green: 0.96, blue: 0.99), Color(red: 0.88, green: 0.92, blue: 0.97)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+        .onAppear { reload(force: true) }
+        .onChange(of: period) { _, _ in reload() }
+        .onChange(of: anchor) { _, _ in reload() }
+        .onChange(of: filter) { _, _ in reload() }
+        .onChange(of: timer.analyticsRevision) { _, _ in reload(force: true) }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: openTimer) { navLabel("timer.window", icon: "timer") }
+                .buttonStyle(.plain)
+            navLabel("analytics.title", icon: "chart.bar.xaxis")
+                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+            Button(action: openHistory) { navLabel("history.title", icon: "clock.arrow.circlepath") }
+                .buttonStyle(.plain)
+
+            Text(language.text("analytics.projects"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top, 21)
+                .padding(.horizontal, 9)
+                .padding(.bottom, 5)
+
+            ScrollView {
+                VStack(spacing: 3) {
+                    filterButton(language.text("analytics.allProjects"), color: nil, value: .all)
+                    filterButton(language.text("project.none"), color: .secondary, value: .unassigned)
+                    ForEach(timer.projects) { project in
+                        filterButton(project.name, color: project.color.swatch, value: .project(project.id))
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(11)
+        .padding(.top, 8)
+        .frame(width: 155)
+        .frame(maxHeight: .infinity)
+        .background(colorScheme == .dark ? .black.opacity(0.10) : .white.opacity(0.38))
+    }
+
+    private func navLabel(_ key: String, icon: String) -> some View {
+        Label(language.text(key), systemImage: icon)
+            .font(.system(size: 12, weight: .medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(9)
+            .contentShape(Rectangle())
+    }
+
+    private func filterButton(_ name: String, color: Color?, value: AnalyticsFilter) -> some View {
+        Button {
+            filter = value
+        } label: {
+            HStack(spacing: 7) {
+                if let color {
+                    Circle().fill(color).frame(width: 8, height: 8)
+                } else {
+                    Image(systemName: "square.grid.2x2").font(.caption)
+                }
+                Text(name).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 12))
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(filter == value ? Color.primary.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityAddTraits(filter == value ? .isSelected : [])
+    }
+
+    private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 23, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                Picker(language.text("analytics.period"), selection: $period) {
+                    ForEach(AnalyticsPeriod.allCases, id: \.self) { item in
+                        Text(language.text(item.localizationKey)).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 266)
+            }
+            HStack(spacing: 9) {
+                Button {
+                    navigate(-1)
+                } label: {
+                    Image(systemName: "chevron.left").frame(width: 16, height: 16)
+                }
+                .help(language.text("analytics.previous"))
+                .accessibilityLabel(language.text("analytics.previous"))
+
+                Text(rangeLabel(range))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+
+                Button {
+                    navigate(1)
+                } label: {
+                    Image(systemName: "chevron.right").frame(width: 16, height: 16)
+                }
+                .disabled(range.end > Date())
+                .help(language.text("analytics.next"))
+                .accessibilityLabel(language.text("analytics.next"))
+
+                Spacer()
+                Button(language.text("analytics.current")) { anchor = Date() }
+                    .buttonStyle(.bordered)
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func rangeLabel(_ interval: DateInterval) -> String {
+        switch period {
+        case .day:
+            return interval.start.formatted(.dateTime.day().month(.wide).year().locale(locale))
+        case .month:
+            return interval.start.formatted(.dateTime.month(.wide).year().locale(locale))
+        case .year:
+            return interval.start.formatted(.dateTime.year().locale(locale))
+        case .week:
+            let formatter = DateIntervalFormatter()
+            formatter.locale = locale
+            formatter.calendar = calendar
+            formatter.dateTemplate = "d MMM y"
+            let lastDay = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? interval.start
+            return formatter.string(from: interval.start, to: lastDay)
+        }
+    }
+
+    private func navigate(_ direction: Int) {
+        if let date = calendar.date(byAdding: period.component, value: direction, to: range.start) {
+            anchor = date
+        }
+    }
+
+    private func metricCards(_ report: AnalyticsReport) -> some View {
+        HStack(spacing: 10) {
+            metric(language.text("analytics.total"), language.duration(report.totalDuration), icon: "hourglass")
+            metric(language.text("analytics.sessions"), String(report.sessionCount), icon: "checkmark.circle")
+            metric(
+                language.text(period == .day ? "analytics.averageSession" : "analytics.averageDay"),
+                language.duration(report.averageDuration), icon: "chart.line.uptrend.xyaxis"
+            )
+        }
+    }
+
+    private func metric(_ label: String, _ value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(label, systemImage: icon)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 23, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(CrystalSurface())
+    }
+
+    private struct ChartPoint: Identifiable {
+        let bucket: Int
+        let projectID: String
+        let duration: TimeInterval
+        var id: String { "\(bucket):\(projectID)" }
+    }
+
+    private func chart(_ report: AnalyticsReport) -> some View {
+        let points = report.buckets.enumerated().flatMap { index, bucket in
+            report.projects.compactMap { project -> ChartPoint? in
+                guard let duration = bucket.durations[project.id], duration > 0 else { return nil }
+                return ChartPoint(bucket: index, projectID: project.id, duration: duration)
+            }
+        }
+        let maximum = max(60, report.buckets.map { $0.durations.values.reduce(0, +) }.max() ?? 0)
+        let axisMaximum = maximum <= 3600 ? ceil(maximum / 900) * 900 : ceil(maximum / 3600) * 3600
+        let tickStride = max(1, Int(ceil(Double(report.buckets.count) / 7)))
+        let ticks = Swift.stride(from: 0, to: report.buckets.count, by: tickStride).map(Double.init)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(language.text("analytics.focusTime"))
+                .font(.subheadline.weight(.semibold))
+            if points.isEmpty {
+                VStack(spacing: 7) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 24))
+                    Text(language.text("analytics.empty"))
+                        .font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 148)
+            } else {
+                Chart(points) { point in
+                    BarMark(
+                        x: .value("Time", Double(point.bucket)),
+                        y: .value("Focus", point.duration / 60)
+                    )
+                    .foregroundStyle(by: .value("Project", point.projectID))
+                    .cornerRadius(2)
+                }
+                .chartForegroundStyleScale(
+                    domain: report.projects.map(\.id),
+                    range: report.projects.map { $0.color?.swatch ?? Color.secondary }
+                )
+                .chartLegend(.hidden)
+                .chartXScale(domain: -0.5...max(0.5, Double(report.buckets.count) - 0.5))
+                .chartYScale(domain: 0...(axisMaximum / 60))
+                .chartXAxis {
+                    AxisMarks(values: ticks) { value in
+                        AxisValueLabel {
+                            if let index = value.as(Double.self).map(Int.init), report.buckets.indices.contains(index) {
+                                Text(bucketLabel(report.buckets[index].interval.start))
+                                    .font(.caption2)
+                            }
+                        }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                        AxisGridLine()
+                        AxisValueLabel {
+                            if let minutes = value.as(Double.self) {
+                                Text(axisLabel(minutes)).font(.caption2)
+                            }
+                        }
+                    }
+                }
+                .frame(height: 148)
+                .accessibilityLabel(language.text("analytics.focusTime"))
+            }
+        }
+        .modifier(CrystalSurface())
+    }
+
+    private func bucketLabel(_ date: Date) -> String {
+        switch period {
+        case .day: date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).locale(locale))
+        case .week: date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
+        case .month: date.formatted(.dateTime.day().locale(locale))
+        case .year: date.formatted(.dateTime.month(.abbreviated).locale(locale))
+        }
+    }
+
+    private func axisLabel(_ minutes: Double) -> String {
+        if minutes >= 60 {
+            return language.text("analytics.axisHours", minutes / 60)
+        }
+        return language.text("analytics.axisMinutes", Int(minutes))
+    }
+
+    private func projectBreakdown(_ report: AnalyticsReport) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(language.text("analytics.byProject"))
+                .font(.subheadline.weight(.semibold))
+            if report.projects.isEmpty {
+                Text(language.text("analytics.empty"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(report.projects) { project in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(project.color?.swatch ?? .secondary)
+                                        .frame(width: 7, height: 7)
+                                    Text(project.name ?? language.text("project.none"))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 2)
+                                    Text(language.duration(project.duration))
+                                        .font(.caption.weight(.medium).monospacedDigit())
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                .font(.caption)
+                                GeometryReader { geometry in
+                                    Capsule().fill(.secondary.opacity(0.12))
+                                        .overlay(alignment: .leading) {
+                                            Capsule()
+                                                .fill(project.color?.swatch ?? .secondary)
+                                                .frame(width: geometry.size.width * project.duration / max(1, report.totalDuration))
+                                        }
+                                }
+                                .frame(height: 4)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 148)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 175, alignment: .topLeading)
+        .modifier(CrystalSurface())
+    }
+
+    private func reload(force: Bool = false) {
+        let interval = AnalyticsService.sourceInterval(for: period, anchor: anchor, calendar: calendar)
+        do {
+            let coversInterval = loadedInterval.map { $0.start <= interval.start && $0.end >= interval.end } ?? false
+            if force || !coversInterval {
+                cachedSegments = try timer.analyticsSegments(in: interval)
+                loadedInterval = interval
+            }
+            report = AnalyticsService.report(
+                segments: cachedSegments, period: period, anchor: anchor, filter: filter,
+                calendar: calendar, now: Date()
+            )
+            loadFailed = false
+        } catch {
+            report = nil
+            loadFailed = true
+            loadedInterval = nil
+        }
+    }
+}

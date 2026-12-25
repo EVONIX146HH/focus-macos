@@ -57,8 +57,15 @@ final class SQLiteStore {
 
     private func migrate() throws {
         let version = try query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first ?? 0
-        guard version == 0 || version == 1 else {
+        guard (0...2).contains(version) else {
             throw SQLiteStoreError(message: "Unsupported database schema version \(version)")
+        }
+        if version == 1 {
+            try transaction {
+                try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
+                try execute("PRAGMA user_version = 2")
+            }
+            return
         }
         guard version == 0 else { return }
 
@@ -101,7 +108,8 @@ final class SQLiteStore {
             try execute("CREATE INDEX sessions_started_at ON sessions(started_at DESC)")
             try execute("CREATE INDEX sessions_project ON sessions(project_id, started_at)")
             try execute("CREATE INDEX segments_session ON session_segments(session_id, started_at)")
-            try execute("PRAGMA user_version = 1")
+            try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
+            try execute("PRAGMA user_version = 2")
         }
     }
 
@@ -213,6 +221,27 @@ final class SQLiteStore {
                 ),
                 projectName: optionalText(row, 7),
                 projectColor: optionalText(row, 8).flatMap(ProjectColor.init(rawValue:))
+            )
+        }
+    }
+
+    func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
+        try query("""
+            SELECT g.session_id, s.project_id, p.name, p.color,
+                   g.started_at, g.ended_at, g.actual_duration
+            FROM session_segments AS g
+            JOIN sessions AS s ON s.id = g.session_id
+            LEFT JOIN projects AS p ON p.id = s.project_id
+            WHERE g.ended_at > ? AND g.started_at < ?
+            ORDER BY g.started_at, g.id
+            """, [.date(interval.start), .date(interval.end)]) { row in
+            AnalyticsSegment(
+                sessionID: try uuid(row, 0), projectID: try optionalUUID(row, 1),
+                projectName: optionalText(row, 2),
+                projectColor: optionalText(row, 3).flatMap(ProjectColor.init(rawValue:)),
+                startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 4)),
+                endedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 5)),
+                actualDuration: sqlite3_column_double(row, 6)
             )
         }
     }

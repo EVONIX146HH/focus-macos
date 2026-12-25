@@ -28,6 +28,45 @@ struct AuroraBackground: View {
                 )
             }
             .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+}
+
+struct TimerReadout: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    let fontSize: CGFloat
+    var showsCaption = false
+
+    var body: some View {
+        let timeText = timer.snapshot.timeText
+        VStack(spacing: 4) {
+            Text(timeText)
+                .font(.system(size: fontSize, weight: .light))
+                .monospacedDigit()
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+                .accessibilityLabel(language.text("timer.remaining"))
+                .accessibilityValue(timeText)
+            if showsCaption {
+                Text(timer.presentation.state == .paused
+                     ? language.text("phase.paused")
+                     : language.text("timer.duration", timer.presentation.durationSeconds / 60))
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.78))
+            }
+        }
+    }
+}
+
+struct TimerProgress: View {
+    let timer: TimerController
+    let language: LanguageSettings
+
+    var body: some View {
+        ProgressView(value: timer.snapshot.progress)
+            .tint(.white.opacity(0.9))
+            .accessibilityLabel(language.text("timer.progress"))
     }
 }
 
@@ -37,7 +76,7 @@ struct TimerControls: View {
     var prominent = false
 
     private var toggleLabel: String {
-        switch timer.snapshot.state {
+        switch timer.presentation.state {
         case .ready: language.text("timer.start")
         case .running: language.text("timer.pause")
         case .paused: language.text("timer.resume")
@@ -51,6 +90,7 @@ struct TimerControls: View {
                     Image(systemName: "arrow.counterclockwise")
                         .foregroundStyle(.white)
                         .frame(width: 46, height: 37)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.tint(.white.opacity(0.12)).interactive(), in: .capsule)
@@ -58,9 +98,10 @@ struct TimerControls: View {
                 .help(language.text("timer.reset"))
 
                 Button(action: timer.toggle) {
-                    Image(systemName: timer.snapshot.state == .running ? "pause.fill" : "play.fill")
+                    Image(systemName: timer.presentation.state == .running ? "pause.fill" : "play.fill")
                         .foregroundStyle(.white)
                         .frame(width: prominent ? 86 : 62, height: prominent ? 43 : 39)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.tint(.white.opacity(0.15)).interactive(), in: .capsule)
@@ -71,6 +112,7 @@ struct TimerControls: View {
                     Image(systemName: "forward.end.fill")
                         .foregroundStyle(.white)
                         .frame(width: 46, height: 37)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.tint(.white.opacity(0.12)).interactive(), in: .capsule)
@@ -83,23 +125,23 @@ struct TimerControls: View {
 }
 
 struct TimerCycleIndicator: View {
-    let snapshot: TimerSnapshot
+    let presentation: TimerPresentation
     let language: LanguageSettings
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(0..<snapshot.focusSessionsPerCycle, id: \.self) { index in
+            ForEach(0..<presentation.focusSessionsPerCycle, id: \.self) { index in
                 Circle()
-                    .fill(index < snapshot.completedFocusSessions ? .white : .white.opacity(0.28))
+                    .fill(index < presentation.completedFocusSessions ? .white : .white.opacity(0.28))
                     .frame(width: 7, height: 7)
             }
-            Text(language.text("timer.cycle", snapshot.completedFocusSessions, snapshot.focusSessionsPerCycle))
+            Text(language.text("timer.cycle", presentation.completedFocusSessions, presentation.focusSessionsPerCycle))
                 .font(.caption)
                 .padding(.leading, 3)
                 .foregroundStyle(.white.opacity(0.86))
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(language.text("timer.cycle.accessibility", snapshot.completedFocusSessions, snapshot.focusSessionsPerCycle))
+        .accessibilityLabel(language.text("timer.cycle.accessibility", presentation.completedFocusSessions, presentation.focusSessionsPerCycle))
     }
 }
 
@@ -123,6 +165,7 @@ struct LanguageMenu: View {
         } label: {
             Image(systemName: "globe")
                 .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
         .menuStyle(.borderlessButton)

@@ -6,9 +6,11 @@ import OSLog
 @Observable
 final class TimerController {
     private(set) var snapshot: TimerSnapshot
+    private(set) var presentation: TimerPresentation
     private(set) var projects: [FocusProject]
     private(set) var selectedProjectID: UUID?
     private(set) var historyRevision = 0
+    private(set) var analyticsRevision = 0
     private(set) var storageError = false
     private(set) var hasPendingSave = false
     private(set) var canSelectProject = true
@@ -54,7 +56,9 @@ final class TimerController {
             .flatMap { try? JSONDecoder().decode(TimerCheckpoint.self, from: $0) }
         let engine = TimerEngine(checkpoint: stored?.checkpoint ?? legacy)
         self.engine = engine
-        snapshot = engine.snapshot(at: 0)
+        let initialSnapshot = engine.snapshot(at: 0)
+        snapshot = initialSnapshot
+        presentation = TimerPresentation(initialSnapshot)
         if let id = stored?.selectedProjectID,
            loadedProjects.contains(where: { $0.id == id && !$0.isArchived }) {
             selectedProjectID = id
@@ -221,6 +225,7 @@ final class TimerController {
             selectedProjectID = selectedID
             sortProjects()
             historyRevision += 1
+            analyticsRevision += 1
             storageError = false
             return true
         } catch { report(error); return false }
@@ -238,10 +243,15 @@ final class TimerController {
         try store.history(limit: limit)
     }
 
+    func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
+        try store.analyticsSegments(in: interval)
+    }
+
     func retrySave() {
         guard let pendingSave else { storageError = false; return }
         do {
             try store.saveTimer(pendingSave.state, session: pendingSave.session, segment: pendingSave.segment)
+            if pendingSave.segment != nil { analyticsRevision += 1 }
             if let session = pendingSave.session, session.status != .active, session.actualDuration > 0 {
                 historyRevision += 1
             }
@@ -282,6 +292,7 @@ final class TimerController {
         )
         do {
             try store.saveTimer(state, session: session, segment: segment)
+            if segment != nil { analyticsRevision += 1 }
             if let session, session.status != .active, session.actualDuration > 0 {
                 historyRevision += 1
             }
@@ -322,6 +333,8 @@ final class TimerController {
         let next = engine.snapshot(at: now)
         guard next != snapshot else { return }
         snapshot = next
+        let nextPresentation = TimerPresentation(next)
+        if nextPresentation != presentation { presentation = nextPresentation }
         onSnapshotChange?(next)
     }
 

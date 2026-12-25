@@ -5,27 +5,21 @@ struct MenuBarView: View {
     let language: LanguageSettings
     let openMainWindow: () -> Void
     let openHistory: () -> Void
+    let openAnalytics: () -> Void
 
-    private var snapshot: TimerSnapshot { timer.snapshot }
+    private var presentation: TimerPresentation { timer.presentation }
 
     var body: some View {
         VStack(spacing: 13) {
             header
 
-            Text(snapshot.timeText)
-                .font(.system(size: 66, weight: .light))
-                .monospacedDigit()
-                .accessibilityLabel(language.text("timer.remaining"))
-                .accessibilityValue(snapshot.timeText)
-
-            ProgressView(value: snapshot.progress)
-                .tint(.white.opacity(0.9))
-                .accessibilityLabel(language.text("timer.progress"))
+            TimerReadout(timer: timer, language: language, fontSize: 66)
+            TimerProgress(timer: timer, language: language)
 
             ProjectPicker(timer: timer, language: language)
             TimerControls(timer: timer, language: language)
                 .disabled(timer.hasPendingSave)
-            TimerCycleIndicator(snapshot: snapshot, language: language)
+            TimerCycleIndicator(presentation: presentation, language: language)
 
             StorageWarning(timer: timer, language: language)
             Divider()
@@ -35,11 +29,23 @@ struct MenuBarView: View {
                 Button(action: openMainWindow) {
                     Label(language.text("window.open"), systemImage: "macwindow")
                         .font(.caption)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                Button(action: openAnalytics) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("analytics.title"))
+                .help(language.text("analytics.title"))
+
                 Button(action: openHistory) {
                     Image(systemName: "clock.arrow.circlepath")
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(language.text("history.title"))
@@ -50,6 +56,8 @@ struct MenuBarView: View {
                 } label: {
                     Image(systemName: "power")
                         .font(.system(size: 13))
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(language.text("app.quit"))
@@ -60,17 +68,17 @@ struct MenuBarView: View {
         .padding(20)
         .frame(width: 280)
         .foregroundStyle(.white)
-        .background { AuroraBackground(phase: snapshot.phase) }
+        .background { AuroraBackground(phase: presentation.phase) }
     }
 
     private var header: some View {
         HStack {
-            Text(language.phase(snapshot.phase))
+            Text(language.phase(presentation.phase))
                 .font(.headline)
             Spacer()
-            Text(snapshot.state == .paused
+            Text(presentation.state == .paused
                  ? language.text("phase.paused")
-                 : language.text("timer.duration", snapshot.durationSeconds / 60))
+                 : language.text("timer.duration", presentation.durationSeconds / 60))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.8))
         }

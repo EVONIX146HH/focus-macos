@@ -97,6 +97,7 @@ struct ProjectPicker: View {
             .padding(.vertical, 8)
             .foregroundStyle(.white)
             .glassEffect(in: .capsule)
+            .contentShape(Capsule())
         }
         .menuIndicator(.hidden)
         .menuStyle(.borderlessButton)

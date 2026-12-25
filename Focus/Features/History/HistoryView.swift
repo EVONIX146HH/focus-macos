@@ -76,7 +76,7 @@ struct HistoryView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(duration(record.session.actualDuration))
+                Text(language.duration(record.session.actualDuration))
                     .font(.body.weight(.semibold).monospacedDigit())
                 Text(language.text(record.session.status == .completed ? "history.completed" : "history.endedEarly"))
                     .font(.caption)
@@ -84,18 +84,6 @@ struct HistoryView: View {
             }
         }
         .padding(.vertical, 5)
-    }
-
-    private func duration(_ duration: TimeInterval) -> String {
-        let seconds = Int(duration)
-        if seconds == 0 { return language.text("history.lessThanSecond") }
-        if seconds >= 3600 {
-            return language.text("history.duration.hours", seconds / 3600, seconds % 3600 / 60)
-        }
-        if seconds >= 60 {
-            return language.text("history.duration.minutes", seconds / 60, seconds % 60)
-        }
-        return language.text("history.duration.seconds", seconds)
     }
 
     private func reload() {

@@ -7,6 +7,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let language: LanguageSettings
     private let openMainWindow: () -> Void
     private let openHistory: () -> Void
+    private let openAnalytics: () -> Void
     private let statusItem: NSStatusItem
     private let font: NSFont
     private let pillSize: NSSize
@@ -16,12 +17,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     init(
         timer: TimerController, language: LanguageSettings,
-        openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void
+        openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void,
+        openAnalytics: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
         self.openMainWindow = openMainWindow
         self.openHistory = openHistory
+        self.openAnalytics = openAnalytics
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         self.font = font
         let titleWidth = ("00:00" as NSString).size(withAttributes: [.font: font]).width
@@ -37,7 +40,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             button.setAccessibilityLabel(language.text("menu.accessibility"))
         }
 
-        language.onSelectionChange = { [weak self] in
+        language.observeSelection { [weak self] in
             guard let self else { return }
             self.statusItem.button?.setAccessibilityLabel(self.language.text("menu.accessibility"))
         }
@@ -106,14 +109,25 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 openHistory: { [weak self] in
                     self?.popover?.performClose(nil)
                     self?.openHistory()
+                },
+                openAnalytics: { [weak self] in
+                    self?.popover?.performClose(nil)
+                    self?.openAnalytics()
                 }
             )
         )
         self.popover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        DispatchQueue.main.async { [weak self, weak popover] in
+            if let self, let popover, self.popover === popover, !popover.isShown {
+                self.popover = nil
+            }
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {
-        popover = nil
+        if let closing = notification.object as? NSPopover, closing === popover {
+            popover = nil
+        }
     }
 }

@@ -65,6 +65,24 @@ struct TimerSnapshot: Equatable, Sendable {
     }
 }
 
+/// State that can change only on an interval or control transition. Views
+/// observing it are not invalidated by the one-second countdown changes.
+struct TimerPresentation: Equatable, Sendable {
+    let phase: TimerPhase
+    let state: TimerRunState
+    let durationSeconds: Int
+    let completedFocusSessions: Int
+    let focusSessionsPerCycle: Int
+
+    init(_ snapshot: TimerSnapshot) {
+        phase = snapshot.phase
+        state = snapshot.state
+        durationSeconds = snapshot.durationSeconds
+        completedFocusSessions = snapshot.completedFocusSessions
+        focusSessionsPerCycle = snapshot.focusSessionsPerCycle
+    }
+}
+
 /// A checkpoint is saved only when a session changes state, never on a display tick.
 struct TimerCheckpoint: Codable, Equatable, Sendable {
     let phase: TimerPhase

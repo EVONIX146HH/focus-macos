@@ -4,17 +4,30 @@ struct MainTimerView: View {
     let timer: TimerController
     let language: LanguageSettings
     let openHistory: () -> Void
+    let openAnalytics: () -> Void
 
-    private var snapshot: TimerSnapshot { timer.snapshot }
+    private var presentation: TimerPresentation { timer.presentation }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
+                Button(action: openAnalytics) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .foregroundStyle(.white)
+                        .padding(9)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: .capsule)
+                .help(language.text("analytics.title"))
+                .accessibilityLabel(language.text("analytics.title"))
+
                 Button(action: openHistory) {
                     Image(systemName: "clock.arrow.circlepath")
                         .foregroundStyle(.white)
                         .padding(9)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .glassEffect(in: .capsule)
@@ -36,21 +49,7 @@ struct MainTimerView: View {
             VStack(spacing: 14) {
                 phaseSelector
 
-                VStack(spacing: 4) {
-                    Text(snapshot.timeText)
-                        .font(.system(size: 108, weight: .light))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.65)
-                        .lineLimit(1)
-                        .accessibilityLabel(language.text("timer.remaining"))
-                        .accessibilityValue(snapshot.timeText)
-
-                    Text(snapshot.state == .paused
-                         ? language.text("phase.paused")
-                         : language.text("timer.duration", snapshot.durationSeconds / 60))
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.78))
-                }
+                TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
 
                 ProjectPicker(timer: timer, language: language)
                 TimerControls(timer: timer, language: language, prominent: true)
@@ -61,18 +60,16 @@ struct MainTimerView: View {
             Spacer(minLength: 16)
 
             HStack(spacing: 15) {
-                ProgressView(value: snapshot.progress)
-                    .tint(.white.opacity(0.9))
-                    .accessibilityLabel(language.text("timer.progress"))
+                TimerProgress(timer: timer, language: language)
 
-                TimerCycleIndicator(snapshot: snapshot, language: language)
+                TimerCycleIndicator(presentation: presentation, language: language)
                     .fixedSize()
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
         }
         .foregroundStyle(.white)
-        .background { AuroraBackground(phase: snapshot.phase) }
+        .background { AuroraBackground(phase: presentation.phase) }
         .frame(minWidth: 430, minHeight: 415)
     }
 
@@ -80,7 +77,7 @@ struct MainTimerView: View {
         Picker(
             language.text("phase.selector"),
             selection: Binding(
-                get: { snapshot.phase },
+                get: { presentation.phase },
                 set: { timer.selectPhase($0) }
             )
         ) {
@@ -91,7 +88,7 @@ struct MainTimerView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .frame(maxWidth: 330)
-        .disabled(snapshot.state != .ready || timer.hasPendingSave)
+        .disabled(presentation.state != .ready || timer.hasPendingSave)
         .environment(\.colorScheme, .dark)
     }
 }

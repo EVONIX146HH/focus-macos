@@ -6,16 +6,22 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
     private let openHistory: () -> Void
+    private let openAnalytics: () -> Void
     private var window: NSWindow?
 
-    init(timer: TimerController, language: LanguageSettings, openHistory: @escaping () -> Void) {
+    init(
+        timer: TimerController, language: LanguageSettings,
+        openHistory: @escaping () -> Void, openAnalytics: @escaping () -> Void
+    ) {
         self.timer = timer
         self.language = language
         self.openHistory = openHistory
+        self.openAnalytics = openAnalytics
     }
 
     func show() {
         timer.refresh()
+        NSApplication.shared.activate()
 
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -24,7 +30,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let hosting = NSHostingController(rootView: MainTimerView(timer: timer, language: language, openHistory: openHistory))
+        let hosting = NSHostingController(rootView: MainTimerView(
+            timer: timer, language: language, openHistory: openHistory, openAnalytics: openAnalytics
+        ))
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 510, height: 450),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -35,6 +43,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.contentViewController = hosting
+        window.setContentSize(NSSize(width: 510, height: 450))
         window.minSize = NSSize(width: 430, height: 415)
         window.isReleasedWhenClosed = false
         window.delegate = self
