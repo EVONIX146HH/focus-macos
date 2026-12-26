@@ -35,6 +35,32 @@ final class PreferencesTests: XCTestCase {
         }
     }
 
+    func testThemeMigrationAndPersistence() async throws {
+        try await MainActor.run {
+            let suite = "luma-theme-test-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            // Legacy preferences predate both appearance fields.
+            let original = FocusPreferences()
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+            object.removeValue(forKey: "theme")
+            object.removeValue(forKey: "appearance")
+            object["intervals"] = ["focusMinutes": 50, "shortBreakMinutes": 5, "longBreakMinutes": 15, "sessionsPerCycle": 4]
+            defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: "focus.preferences.v1")
+            let preferences = PreferencesStore(defaults: defaults)
+            XCTAssertEqual(preferences.value.theme, .solar)
+            XCTAssertEqual(preferences.value.appearance, .system)
+            XCTAssertEqual(preferences.value.intervals.focusMinutes, 50)
+            for theme in LumaTheme.allCases {
+                preferences.update { $0.theme = theme; $0.appearance = .dark }
+                let restored = PreferencesStore(defaults: defaults)
+                XCTAssertEqual(restored.value.theme, theme)
+                XCTAssertEqual(restored.value.appearance, .dark)
+                XCTAssertEqual(restored.value.intervals.focusMinutes, 50)
+            }
+        }
+    }
+
     func testReadyConfigurationChangesImmediatelyAndSurvivesReopening() async throws {
         try await MainActor.run {
             let store = try SQLiteStore()

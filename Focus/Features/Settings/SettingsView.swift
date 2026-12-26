@@ -8,7 +8,7 @@ struct SettingsView: View {
     let loginItem: LoginItemService
     let hotKeys: GlobalHotKeys
 
-    @State private var tab: SettingsTab = .timer
+    @State private var tab: SettingsTab = .general
     @State private var shortcutError: ShortcutAssignmentResult?
 
     private enum SettingsTab: Hashable {
@@ -52,6 +52,30 @@ struct SettingsView: View {
     private var general: some View {
         Form {
             Section(language.text("settings.appearance")) {
+                LabeledContent(language.text("settings.theme")) {
+                    HStack(spacing: 8) {
+                        ForEach(LumaTheme.allCases, id: \.self) { theme in
+                            Button {
+                                preferences.update { $0.theme = theme }
+                            } label: {
+                                ThemePreview(theme: theme)
+                                    .padding(7)
+                                    .background(preferences.value.theme == theme ? Color.accentColor.opacity(0.13) : Color.secondary.opacity(0.07),
+                                                in: RoundedRectangle(cornerRadius: 9))
+                                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(preferences.value.theme == theme ? Color.accentColor : Color.clear, lineWidth: 1.5) }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(theme.title)
+                            .accessibilityAddTraits(preferences.value.theme == theme ? .isSelected : [])
+                        }
+                    }
+                }
+                Picker(language.text("settings.appearance.mode"), selection: binding(\.appearance)) {
+                    ForEach(LumaAppearance.allCases, id: \.self) { item in
+                        Text(language.text(item.localizationKey)).tag(item)
+                    }
+                }
                 Picker(language.text("language.title"), selection: Binding(
                     get: { language.selection },
                     set: { language.select($0) }

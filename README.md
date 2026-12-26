@@ -9,6 +9,7 @@ A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built 
 - An Aurora timer window and compact menu-bar popover with native Liquid Glass controls.
 - A color-coded countdown in the system menu bar (purple for focus, teal for breaks).
 - English (default), Russian and system-language options. Change languages in Settings without restarting.
+- Solar, Prism and Beam themes with a shared Solar spark logo, independent System, Light and Dark appearance, and live theme switching.
 - Automatic light and dark appearance, pause when the Mac goes to sleep, and local timer checkpoint recovery.
 - Shared project selection in the menu-bar popover and the main window, with project creation, editing, colors and reversible archiving.
 - A local SQLite history of completed and ended-early focus sessions, including sessions without a project and their actual active durations.
@@ -46,7 +47,7 @@ open DerivedData/Build/Products/Release/Focus.app
 
 ## Settings
 
-Click the gear in the menu-bar popover or timer window. The application menu also offers Settings (⌘,).
+Click the gear in the menu-bar popover or timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo.
 
 - **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
 - **Notifications:** enable completion notifications, choose focus/break completion and sound, and send a test notification. The app asks for system permission only when explicitly enabled. Skipped and reset intervals do not generate completion notifications.
@@ -62,6 +63,14 @@ open -n ~/Applications/Luma.app --args --verify-system /tmp/focus-integration-re
 ```
 
 This explicit diagnostic temporarily registers a shortcut, checks its Carbon callback and tests registering and removing the login item if it was initially off. It requests notification permission if needed and sends one test notification if authorized. It does not open the personal session database. The report records whether macOS registered the login item and delivered the notification. A physical shortcut press and an actual logout/login still require an interactive test.
+
+### Reproducing the logo
+
+The shared Solar mark comprises four quadratic Bézier curves inside a 100 × 100 normalized square, plus a small circular point of light. `LumaMark` in the design system and `Scripts/GenerateIcons.swift` use the same geometry. The three icon color palettes are bundled as `.icns` files. Regenerate them with:
+
+```sh
+swift Scripts/GenerateIcons.swift Focus/Resources
+```
 
 ## Architecture
 
@@ -99,7 +108,7 @@ For repeatable Release measurements, launch with an isolated temporary SQLite da
 open -n DerivedData/Build/Products/Release/Focus.app --args --benchmark-running
 ```
 
-Use `--benchmark-idle` for the idle mode. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
+Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
 
 ### Baseline (0.1.0, December 25, 2026)
 
@@ -188,3 +197,17 @@ Release bundle size: approximately 5.4 MB. On the installed build, Carbon regist
 ### 0.6.1
 
 Luma is the new display name. The existing bundle identifier, Xcode target, and local SQLite data directory are retained. The localized shortcut recorder sizes itself for both recording states and the clear button occupies a separate fixed-width hit target.
+
+### 0.7.0 (Themes and Solar logo)
+
+Release on the same Mac, with seven seconds of warm-up and five two-second CPU measurements. Isolated databases and the explicit benchmark theme options were used.
+
+| Mode | CPU | Physical memory | Dock policy |
+| --- | --- | --- | --- |
+| Solar idle | 0.0% | 17 MB | Accessory |
+| Solar active | 1.4–2.0% (1.8% average) | 18 MB | Accessory |
+| Prism active | 1.4–1.7% (1.6% average) | 18 MB | Accessory |
+| Beam active | 1.5–1.7% (1.6% average) | 17–18 MB | Accessory |
+| Beam, light analytics closed | 1.3–1.9% (1.7% average) | 39–42 MB | Accessory |
+
+Release bundle size: approximately 8.6 MB, including all three high-resolution icon assets. Alternate Dock images are loaded only when a full window opens and released when the app returns to accessory mode. Theme preferences and the menu-bar backdrop update on changes; there is still only one timer display tick per second while running.

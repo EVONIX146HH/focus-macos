@@ -7,15 +7,23 @@ struct MainTimerView: View {
     let openAnalytics: () -> Void
     let openSettings: () -> Void
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+
     private var presentation: TimerPresentation { timer.presentation }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
+                HStack(spacing: 7) {
+                    LumaMark().fill(palette.accent(for: presentation.phase)).frame(width: 19, height: 19)
+                    Text("Luma").font(.headline.weight(.semibold))
+                }
                 Spacer()
                 Button(action: openAnalytics) {
                     Image(systemName: "chart.bar.xaxis")
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.ink)
                         .padding(9)
                         .contentShape(Rectangle())
                 }
@@ -26,7 +34,7 @@ struct MainTimerView: View {
 
                 Button(action: openHistory) {
                     Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.ink)
                         .padding(9)
                         .contentShape(Rectangle())
                 }
@@ -37,7 +45,7 @@ struct MainTimerView: View {
 
                 Button(action: openSettings) {
                     Image(systemName: "gearshape")
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.ink)
                         .padding(9)
                         .contentShape(Rectangle())
                 }
@@ -47,7 +55,7 @@ struct MainTimerView: View {
                 .accessibilityLabel(language.text("settings.title"))
             }
             .padding(.horizontal, 22)
-            .padding(.top, 8)
+            .padding(.top, 28)
 
             StorageWarning(timer: timer, language: language)
                 .padding(.horizontal, 22)
@@ -57,7 +65,12 @@ struct MainTimerView: View {
             VStack(spacing: 14) {
                 phaseSelector
 
-                TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
+                TimerReadout(timer: timer, language: language, fontSize: theme == .prism ? 92 : 108, showsCaption: true)
+                    .frame(maxWidth: .infinity, alignment: theme == .beam ? .leading : .center)
+                    .padding(.leading, theme == .beam ? 15 : 0)
+                    .overlay(alignment: .leading) {
+                        if theme == .beam { Capsule().fill(palette.accent(for: presentation.phase)).frame(width: 3).padding(.vertical, 8) }
+                    }
 
                 ProjectPicker(timer: timer, language: language)
                 TimerControls(timer: timer, language: language, prominent: true)
@@ -76,7 +89,7 @@ struct MainTimerView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(palette.ink)
         .background { AuroraBackground(phase: presentation.phase) }
         .frame(minWidth: 430, minHeight: 415)
     }
@@ -97,6 +110,5 @@ struct MainTimerView: View {
         .labelsHidden()
         .frame(maxWidth: 330)
         .disabled(presentation.state != .ready || timer.hasPendingSave)
-        .environment(\.colorScheme, .dark)
     }
 }

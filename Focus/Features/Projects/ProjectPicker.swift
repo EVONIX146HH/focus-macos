@@ -20,6 +20,10 @@ struct ProjectPicker: View {
     let timer: TimerController
     let language: LanguageSettings
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var ink: Color { theme.palette(dark: colorScheme == .dark).ink }
+
     private var selectedName: String {
         timer.selectedProject?.name ?? language.text("project.none")
     }
@@ -81,7 +85,7 @@ struct ProjectPicker: View {
         } label: {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(timer.selectedProject?.color.swatch ?? .white.opacity(0.35))
+                    .fill(timer.selectedProject?.color.swatch ?? ink.opacity(0.35))
                     .frame(width: 8, height: 8)
                 Text(selectedName)
                     .lineLimit(1)
@@ -89,13 +93,13 @@ struct ProjectPicker: View {
                 Spacer(minLength: 3)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(ink.opacity(0.75))
             }
             .font(.system(size: 13, weight: .medium))
             .frame(width: 188)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
             .glassEffect(in: .capsule)
             .contentShape(Capsule())
         }

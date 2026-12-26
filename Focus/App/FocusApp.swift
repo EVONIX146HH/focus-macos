@@ -45,6 +45,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
         let preferences = PreferencesStore(defaults: defaults)
+        if isBenchmark {
+            if let index = arguments.firstIndex(of: "--benchmark-theme"), arguments.indices.contains(index + 1),
+               let theme = LumaTheme(rawValue: arguments[index + 1]) {
+                preferences.update { $0.theme = theme }
+            }
+            if let index = arguments.firstIndex(of: "--benchmark-appearance"), arguments.indices.contains(index + 1),
+               let appearance = LumaAppearance(rawValue: arguments[index + 1]) {
+                preferences.update { $0.appearance = appearance }
+            }
+        }
+        applyAppearance(preferences.value.appearance)
+        windowPresentation.setTheme(preferences.value.theme)
         let notifications = NotificationService(canConfigure: !isBenchmark)
         let loginItem = LoginItemService(canConfigure: !isBenchmark)
         let hotKeys = GlobalHotKeys(canConfigure: !isBenchmark)
@@ -76,8 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         self.timerController = timerController
-        preferences.onChange = { [weak timerController] old, new in
+        preferences.onChange = { [weak self, weak timerController] old, new in
             if old.intervals != new.intervals { timerController?.updateConfiguration(new.intervals.configuration) }
+            if old.theme != new.theme {
+                self?.menuBarController?.updateTheme(new.theme)
+                self?.windowPresentation.setTheme(new.theme)
+            }
+            if old.appearance != new.appearance { self?.applyAppearance(new.appearance) }
         }
         timerController.observeIntervalCompletion { [weak notifications, weak preferences, weak language] phase in
             guard let preferences, let language else { return }
@@ -89,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let openSettings: () -> Void = { [weak self] in self?.workspaceWindowController?.showSettings() }
 
         mainWindowController = MainWindowController(
-            timer: timerController, language: language, windowPresentation: windowPresentation,
+            timer: timerController, language: language, preferences: preferences, windowPresentation: windowPresentation,
             openHistory: openHistory, openAnalytics: openAnalytics, openSettings: openSettings
         )
         workspaceWindowController = WorkspaceWindowController(
@@ -97,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             loginItem: loginItem, hotKeys: hotKeys, windowPresentation: windowPresentation, openTimer: openTimer
         )
         menuBarController = MenuBarController(
-            timer: timerController, language: language,
+            timer: timerController, language: language, preferences: preferences,
             openMainWindow: openTimer, openHistory: openHistory, openAnalytics: openAnalytics,
             openSettings: openSettings
         )
@@ -153,6 +170,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.didWakeNotification,
             object: workspace
         )
+    }
+
+    private func applyAppearance(_ appearance: LumaAppearance) {
+        switch appearance {
+        case .system: NSApplication.shared.appearance = nil
+        case .light: NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     private func configureMainMenu(language: LanguageSettings) {

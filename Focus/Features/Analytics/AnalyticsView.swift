@@ -3,16 +3,18 @@ import SwiftUI
 
 private struct CrystalSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.lumaTheme) private var theme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
 
     func body(content: Content) -> some View {
         content
             .padding(15)
             .background {
                 RoundedRectangle(cornerRadius: 13)
-                    .fill(colorScheme == .dark ? .white.opacity(0.045) : .white.opacity(0.75))
+                    .fill(palette.surface)
                     .overlay {
                         RoundedRectangle(cornerRadius: 13)
-                            .strokeBorder(colorScheme == .dark ? .white.opacity(0.10) : .white.opacity(0.9), lineWidth: 1)
+                            .strokeBorder(palette.border, lineWidth: 1)
                     }
             }
     }
@@ -22,6 +24,8 @@ struct AnalyticsView: View {
     let timer: TimerController
     let language: LanguageSettings
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.lumaTheme) private var theme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
     @State private var hoveredBucket: Int?
     @State private var period: AnalyticsPeriod = .week
     @State private var anchor = Date()
@@ -81,9 +85,7 @@ struct AnalyticsView: View {
         .frame(minWidth: 820, minHeight: 520)
         .background {
             LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color(red: 0.17, green: 0.21, blue: 0.29), Color(red: 0.11, green: 0.15, blue: 0.21)]
-                    : [Color(red: 0.95, green: 0.96, blue: 0.99), Color(red: 0.88, green: 0.92, blue: 0.97)],
+                colors: [palette.background, palette.sidebar],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             .ignoresSafeArea()
@@ -120,7 +122,7 @@ struct AnalyticsView: View {
         .padding(.top, 8)
         .frame(width: 155)
         .frame(maxHeight: .infinity)
-        .background(colorScheme == .dark ? .black.opacity(0.10) : .white.opacity(0.38))
+        .background(palette.sidebar)
     }
 
     private func filterButton(_ name: String, color: Color?, value: AnalyticsFilter) -> some View {
@@ -139,7 +141,7 @@ struct AnalyticsView: View {
             .font(.system(size: 12))
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(filter == value ? Color.primary.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(filter == value ? palette.focus.opacity(0.17) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

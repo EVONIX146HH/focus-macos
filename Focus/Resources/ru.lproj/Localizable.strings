@@ -145,3 +145,9 @@
 "settings.shortcut.invalid" = "Используйте сочетание с Command, Option или Control.";
 "settings.shortcut.duplicate" = "Это сочетание уже назначено в Luma.";
 "settings.shortcut.unavailable" = "Сочетание недоступно или используется другим приложением.";
+
+"settings.theme" = "Тема";
+"settings.appearance.mode" = "Оформление";
+"settings.appearance.system" = "Системное";
+"settings.appearance.light" = "Светлое";
+"settings.appearance.dark" = "Тёмное";

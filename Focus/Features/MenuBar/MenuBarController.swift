@@ -5,6 +5,8 @@ import SwiftUI
 final class MenuBarController: NSObject, NSPopoverDelegate {
     private let timer: TimerController
     private let language: LanguageSettings
+    private let preferences: PreferencesStore
+    private var theme: LumaTheme
     private let openMainWindow: () -> Void
     private let openHistory: () -> Void
     private let openAnalytics: () -> Void
@@ -15,14 +17,18 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private var popover: NSPopover?
     private var lastTimeText: String?
     private var lastPhase: TimerPhase?
+    private var lastState: TimerRunState?
+    private var pillBackdrop: NSImage?
 
     init(
-        timer: TimerController, language: LanguageSettings,
+        timer: TimerController, language: LanguageSettings, preferences: PreferencesStore,
         openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void,
         openAnalytics: @escaping () -> Void, openSettings: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
+        self.preferences = preferences
+        theme = preferences.value.theme
         self.openMainWindow = openMainWindow
         self.openHistory = openHistory
         self.openAnalytics = openAnalytics
@@ -53,29 +59,50 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private func updateStatusItem(_ snapshot: TimerSnapshot) {
         let timeText = snapshot.timeText
-        guard timeText != lastTimeText || snapshot.phase != lastPhase,
+        guard timeText != lastTimeText || snapshot.phase != lastPhase || snapshot.state != lastState,
               let button = statusItem.button else { return }
         if lastTimeText?.count != timeText.count {
             let width = ceil((timeText as NSString).size(withAttributes: [.font: font]).width) + 13
             pillSize.width = width
             statusItem.length = width + 7
+            pillBackdrop = nil
         }
+        if snapshot.phase != lastPhase || snapshot.state != lastState { pillBackdrop = nil }
         lastTimeText = timeText
         lastPhase = snapshot.phase
+        lastState = snapshot.state
 
-        button.image = makePill(timeText, phase: snapshot.phase)
+        button.image = makePill(timeText, phase: snapshot.phase, state: snapshot.state)
         button.setAccessibilityValue(timeText)
     }
 
-    /// The pill uses one small static image per displayed second, with no animation.
-    private func makePill(_ text: String, phase: TimerPhase) -> NSImage {
-        let color = phase == .focus
-            ? NSColor(srgbRed: 0.35, green: 0.30, blue: 0.66, alpha: 1)
-            : NSColor(srgbRed: 0.12, green: 0.44, blue: 0.39, alpha: 1)
+    func updateTheme(_ next: LumaTheme) {
+        guard theme != next else { return }
+        theme = next
+        pillBackdrop = nil
+        lastTimeText = nil
+        updateStatusItem(timer.snapshot)
+    }
+
+    /// Cache the static phase/state backdrop; only the digits redraw each second.
+    private func makePill(_ text: String, phase: TimerPhase, state: TimerRunState) -> NSImage {
+        if pillBackdrop == nil {
+            let backdrop = NSImage(size: pillSize)
+            backdrop.lockFocus()
+            let color = theme.statusColor(phase: phase, state: state)
+            color.setFill()
+            let rect = NSRect(origin: .zero, size: pillSize)
+            let path = NSBezierPath(roundedRect: rect, xRadius: theme.statusRadius, yRadius: theme.statusRadius)
+            path.fill()
+            if theme != .beam {
+                NSGradient(starting: color.blended(withFraction: 0.13, of: .white) ?? color, ending: color)?.draw(in: path, angle: -90)
+            }
+            backdrop.unlockFocus()
+            pillBackdrop = backdrop
+        }
         let image = NSImage(size: pillSize)
         image.lockFocus()
-        color.setFill()
-        NSBezierPath(roundedRect: NSRect(origin: .zero, size: pillSize), xRadius: 6, yRadius: 6).fill()
+        pillBackdrop?.draw(in: NSRect(origin: .zero, size: pillSize))
 
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
         let title = text as NSString
@@ -107,7 +134,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.animates = false
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: MenuBarView(
+            rootView: LumaThemeHost(preferences: preferences) { MenuBarView(
                 timer: timer, language: language,
                 openMainWindow: { [weak self] in
                     self?.popover?.performClose(nil)
@@ -125,7 +152,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                     self?.popover?.performClose(nil)
                     self?.openSettings()
                 }
-            )
+            ) }
         )
         self.popover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

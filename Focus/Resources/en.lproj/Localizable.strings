@@ -145,3 +145,9 @@
 "settings.shortcut.invalid" = "Use a key combination with Command, Option or Control.";
 "settings.shortcut.duplicate" = "This shortcut is already assigned in Luma.";
 "settings.shortcut.unavailable" = "This shortcut is unavailable or is in use by another application.";
+
+"settings.theme" = "Theme";
+"settings.appearance.mode" = "Appearance mode";
+"settings.appearance.system" = "System";
+"settings.appearance.light" = "Light";
+"settings.appearance.dark" = "Dark";

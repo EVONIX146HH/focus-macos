@@ -3,6 +3,8 @@ import SwiftUI
 struct HistoryView: View {
     let timer: TimerController
     let language: LanguageSettings
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @State private var records: [HistoryEntry] = []
     @State private var limit = 100
     @State private var loadFailed = false
@@ -50,10 +52,11 @@ struct HistoryView: View {
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
             }
         }
         .frame(minWidth: 450, minHeight: 340)
-        .background(.background)
+        .background(theme.palette(dark: colorScheme == .dark).background)
         .onAppear(perform: reload)
         .onChange(of: timer.historyRevision) { _, _ in reload() }
     }

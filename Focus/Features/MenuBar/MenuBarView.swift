@@ -8,6 +8,10 @@ struct MenuBarView: View {
     let openAnalytics: () -> Void
     let openSettings: () -> Void
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+
     private var presentation: TimerPresentation { timer.presentation }
 
     var body: some View {
@@ -24,7 +28,7 @@ struct MenuBarView: View {
 
             StorageWarning(timer: timer, language: language)
             Divider()
-                .overlay(.white.opacity(0.15))
+                .overlay(palette.border.opacity(0.4))
 
             HStack {
                 Button(action: openMainWindow) {
@@ -71,11 +75,11 @@ struct MenuBarView: View {
                 .accessibilityLabel(language.text("app.quit"))
                 .help(language.text("app.quit"))
             }
-            .foregroundStyle(.white.opacity(0.88))
+            .foregroundStyle(palette.ink.opacity(0.88))
         }
         .padding(20)
         .frame(width: 280)
-        .foregroundStyle(.white)
+        .foregroundStyle(palette.ink)
         .background { AuroraBackground(phase: presentation.phase) }
     }
 
@@ -88,7 +92,7 @@ struct MenuBarView: View {
                  ? language.text("phase.paused")
                  : language.text("timer.duration", presentation.durationSeconds / 60))
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(palette.ink.opacity(0.8))
         }
     }
 }

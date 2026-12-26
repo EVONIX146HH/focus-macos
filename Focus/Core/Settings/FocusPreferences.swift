@@ -92,10 +92,38 @@ struct KeyShortcut: Codable, Hashable, Sendable {
     }
 }
 
+enum LumaTheme: String, Codable, Hashable, CaseIterable, Sendable {
+    case solar, prism, beam
+    var title: String { rawValue.capitalized }
+    var iconResource: String { self == .solar ? "Focus" : "Luma-" + title }
+}
+
+enum LumaAppearance: String, Codable, Hashable, CaseIterable, Sendable {
+    case system, light, dark
+    var localizationKey: String { "settings.appearance." + rawValue }
+}
+
 struct FocusPreferences: Codable, Equatable, Sendable {
     var intervals = IntervalPreferences()
     var notifications = NotificationPreferences()
     var shortcuts: [ShortcutAction: KeyShortcut] = [:]
+    var theme: LumaTheme = .solar
+    var appearance: LumaAppearance = .system
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case intervals, notifications, shortcuts, theme, appearance
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        intervals = try values.decodeIfPresent(IntervalPreferences.self, forKey: .intervals) ?? IntervalPreferences()
+        notifications = try values.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? NotificationPreferences()
+        shortcuts = try values.decodeIfPresent([ShortcutAction: KeyShortcut].self, forKey: .shortcuts) ?? [:]
+        theme = (try? values.decode(LumaTheme.self, forKey: .theme)) ?? .solar
+        appearance = (try? values.decode(LumaAppearance.self, forKey: .appearance)) ?? .system
+    }
 
     var normalized: Self {
         var result = self

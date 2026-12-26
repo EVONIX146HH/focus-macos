@@ -7,6 +7,8 @@ struct ActivityHeatmapView: View {
     let selectedDay: Date?
     let selectDay: (Date) -> Void
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hoveredDay: ActivityDay?
     private let gutter: CGFloat = 28
     private let top: CGFloat = 19
@@ -91,7 +93,7 @@ struct ActivityHeatmapView: View {
     }
 
     private func cellColor(for duration: TimeInterval) -> Color {
-        let accent = Color(red: 0.46, green: 0.40, blue: 0.79)
+        let accent = theme.palette(dark: colorScheme == .dark).focus
         return switch duration {
         case ...0: Color.secondary.opacity(0.13)
         case ...1800: accent.opacity(0.25)

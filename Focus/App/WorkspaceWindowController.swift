@@ -37,6 +37,9 @@ private struct WorkspaceView: View {
     let hotKeys: GlobalHotKeys
     let openTimer: () -> Void
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         @Bindable var navigation = navigation
         VStack(spacing: 0) {
@@ -57,6 +60,7 @@ private struct WorkspaceView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            .background(theme.palette(dark: colorScheme == .dark).surface)
             Divider()
             Group {
                 switch navigation.section {
@@ -70,6 +74,7 @@ private struct WorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 820, minHeight: 565)
+        .background(theme.palette(dark: colorScheme == .dark).background)
     }
 }
 
@@ -109,10 +114,10 @@ final class WorkspaceWindowController: NSObject, NSWindowDelegate {
             windowPresentation.show(window)
             return
         }
-        let hosting = NSHostingController(rootView: WorkspaceView(
+        let hosting = NSHostingController(rootView: LumaThemeHost(preferences: preferences) { WorkspaceView(
             navigation: navigation, timer: timer, language: language, preferences: preferences,
             notifications: notifications, loginItem: loginItem, hotKeys: hotKeys, openTimer: openTimer
-        ))
+        ) })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 950, height: 690),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
