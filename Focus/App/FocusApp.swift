@@ -149,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let language { self?.configureMainMenu(language: language) }
         }
 
+        if isBenchmark, let index = arguments.firstIndex(of: "--benchmark-phase"),
+           arguments.indices.contains(index + 1), let phase = TimerPhase(rawValue: arguments[index + 1]) {
+            timerController.selectPhase(phase)
+        }
         if benchmarkRunning { timerController.toggle() }
         if benchmarkPopover {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in

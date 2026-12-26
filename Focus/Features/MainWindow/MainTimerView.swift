@@ -47,39 +47,40 @@ struct MainTimerView: View {
             .padding(.bottom, 17)
         }
         .foregroundStyle(palette.ink)
+        .tint(palette.accent(for: presentation.phase))
         .background { AuroraBackground(phase: presentation.phase) }
         .frame(minWidth: 430, minHeight: 390)
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// One shared titlebar row, with room for the native macOS traffic lights.
+    /// Keep the brand centered in the window, independently of the traffic lights and navigation.
     private var titlebar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                LumaMark().fill(palette.accent(for: presentation.phase)).frame(width: 17, height: 17)
-                Text("Luma").font(.headline.weight(.semibold))
+        ZStack {
+            HStack(spacing: 5) {
+                LumaMark().fill(palette.accent(for: presentation.phase)).frame(width: 15, height: 15)
+                Text("Luma").font(.system(size: 12, weight: .semibold))
             }
-            Spacer(minLength: 8)
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    titlebarButton("chart.bar.xaxis", label: "analytics.title", action: openAnalytics)
-                    titlebarButton("clock.arrow.circlepath", label: "history.title", action: openHistory)
-                    titlebarButton("gearshape", label: "settings.title", action: openSettings)
+            .background {
+                let arguments = ProcessInfo.processInfo.arguments
+                if arguments.contains("--benchmark-window"),
+                   let index = arguments.firstIndex(of: "--benchmark-titlebar-report"), arguments.indices.contains(index + 1) {
+                    TitlebarLayoutProbe(reportURL: URL(fileURLWithPath: arguments[index + 1]))
+                        .allowsHitTesting(false)
                 }
             }
-        }
-        .frame(height: 40)
-        .background {
-            let arguments = ProcessInfo.processInfo.arguments
-            if arguments.contains("--benchmark-window"),
-               let index = arguments.firstIndex(of: "--benchmark-titlebar-report"), arguments.indices.contains(index + 1) {
-                TitlebarLayoutProbe(reportURL: URL(fileURLWithPath: arguments[index + 1]))
-                    .allowsHitTesting(false)
+            HStack {
+                Spacer(minLength: 0)
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        titlebarButton("chart.bar.xaxis", label: "analytics.title", action: openAnalytics)
+                        titlebarButton("clock.arrow.circlepath", label: "history.title", action: openHistory)
+                        titlebarButton("gearshape", label: "settings.title", action: openSettings)
+                    }
+                }
             }
+            .padding(.trailing, 16)
         }
-        .padding(.leading, 85)
-        .padding(.trailing, 16)
-        .padding(.top, 2)
+        .frame(height: 34)
     }
 
     private func titlebarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -130,7 +131,7 @@ private struct TitlebarLayoutProbe: NSViewRepresentable {
                 .map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
             let rightEdge = controls.map(\.maxX).max() ?? window.frame.minX
             let trafficCenter = controls.first?.midY ?? titlebar.midY
-            let report = "Window size: \(window.frame.size)\nTitlebar top inset: \(window.frame.maxY - titlebar.maxY) pt\nTraffic-light clearance: \(titlebar.minX - rightEdge) pt\nRow center offset: \(trafficCenter - titlebar.midY) pt"
+            let report = "Window size: \(window.frame.size)\nBrand top inset: \(window.frame.maxY - titlebar.maxY) pt\nBrand center offset: \(titlebar.midX - window.frame.midX) pt\nTraffic-light clearance: \(titlebar.minX - rightEdge) pt\nRow center offset: \(trafficCenter - titlebar.midY) pt"
             try? report.write(to: reportURL, atomically: true, encoding: .utf8)
         }
         return view

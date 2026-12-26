@@ -47,7 +47,7 @@ open DerivedData/Build/Products/Release/Focus.app
 
 ## Settings
 
-Click Open Luma in the menu-bar popover, then the gear in the full timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo. All themes share the same Solar timer layout and menu-bar pill shape, and settings panels use the selected palette.
+Click Open Luma in the menu-bar popover, then the gear in the full timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo. All themes share the same Solar timer layout and menu-bar pill shape, and settings panels use the selected palette. The timer background, project picker, phase selector, progress and controls use the focus or break accent for the current phase.
 
 - **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
 - **Notifications:** choose focus/break completion banners and send a test notification. The app requests banner permission only when explicitly enabled. Completion sound is independent of banners and defaults to on. The focus alert uses the macOS Glass sound, and a break uses Ping. Test either sound in Settings. Skipped and reset intervals do not generate completion alerts.
@@ -127,7 +127,7 @@ For repeatable Release measurements, launch with an isolated temporary SQLite da
 open -n DerivedData/Build/Products/Release/Focus.app --args --benchmark-running
 ```
 
-Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
+Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-phase shortBreak` or `--benchmark-phase longBreak` to benchmark a break with isolated preferences. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
 
 ### Baseline (0.1.0, December 25, 2026)
 
@@ -252,3 +252,7 @@ The native popover position check reported a 0.5 pt gap between the status item 
 ### 0.7.3 (Compact titlebar and current-day analytics)
 
 Release measurement using the same isolated benchmark procedure. Idle remained at 0.0% CPU and 16–17 MB physical memory. The menu-bar timer averaged 1.5% CPU at 17 MB, and the compact timer window averaged 1.7% CPU at 32 MB. The native titlebar layout check measured a 2 pt top inset and 16 pt clearance beside the traffic-light controls. Calendar selection tests cover current-week to Day, return to the current period and retention of historical selections.
+
+### 0.7.4 (Centered brand and phase accents)
+
+The native layout benchmark during both short and long breaks measured a 0.25 pt horizontal center offset and a 1 pt row offset alongside the native window controls. Idle used 16 MB physical memory and 0.0% CPU; a running short break used 17–18 MB and 1.2–1.4% CPU (1.3% average). Both ran in accessory mode using isolated preferences.

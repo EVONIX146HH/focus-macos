@@ -52,6 +52,7 @@ struct MenuBarView: View {
         .padding(16)
         .frame(width: 260)
         .foregroundStyle(palette.ink)
+        .tint(palette.accent(for: presentation.phase))
         .background { AuroraBackground(phase: presentation.phase) }
     }
 

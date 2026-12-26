@@ -22,7 +22,8 @@ struct ProjectPicker: View {
 
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    private var ink: Color { theme.palette(dark: colorScheme == .dark).ink }
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+    private var ink: Color { palette.ink }
 
     private var selectedName: String {
         timer.selectedProject?.name ?? language.text("project.none")
@@ -105,6 +106,7 @@ struct ProjectPicker: View {
         }
         .menuIndicator(.hidden)
         .menuStyle(.borderlessButton)
+        .tint(palette.accent(for: timer.presentation.phase))
         .accessibilityLabel(language.text("project.choose"))
         .accessibilityValue(selectedName)
         .help(language.text(timer.canSelectProject ? "project.choose" : "project.locked"))
