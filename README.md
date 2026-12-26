@@ -8,12 +8,30 @@ A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built 
 
 Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel Macs. Open the downloaded DMG, drag Luma.app into Applications, and launch it. The ZIP is an alternative containing the same app. Release builds use ad-hoc signing and have not been notarized by Apple. macOS may require approval for this particular app on first launch ([Apple's guidance](https://support.apple.com/en-us/102445)).
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/timer-solar.png" alt="Luma focus timer in the Solar dark theme" width="510" />
+  <img src="docs/screenshots/menu-bar-break.png" alt="Compact menu-bar popover during a short break in the Prism theme" width="286" />
+</p>
+<p align="center"><sub>Full focus timer and compact menu-bar popover</sub></p>
+
+### Analytics
+
+<img src="docs/screenshots/analytics-prism-light.png" alt="Weekly focus analytics in the Prism light theme, showing project breakdown and annual activity heatmap" width="950" />
+
+### Settings and themes
+
+<img src="docs/screenshots/settings-solar.png" alt="Luma settings showing Solar, Prism and Beam themes plus appearance and launch-at-login preferences" width="950" />
+
+Screenshots show Luma 0.7.4 with demonstration projects and sample session history.
+
 ## Features
 
 - Configurable focus, short break and long break durations (25/5/15 minutes by default), with a configurable number of focus sessions per cycle (four by default).
 - Start, pause, resume, reset, skip, and select an interval before starting.
 - An Aurora timer window and compact menu-bar popover with native Liquid Glass controls.
-- A color-coded countdown in the system menu bar (purple for focus, teal for breaks).
+- A theme-aware countdown in the system menu bar, with distinct focus, break and paused states.
 - English (default), Russian and system-language options. Change languages in Settings without restarting.
 - Solar, Prism and Beam themes with a shared Solar spark logo, independent System, Light and Dark appearance, and live theme switching.
 - Automatic light and dark appearance, pause when the Mac goes to sleep, and local timer checkpoint recovery.
