@@ -93,6 +93,7 @@ struct TimerControls: View {
             HStack(spacing: 12) {
                 Button(action: timer.reset) {
                     Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(palette.ink)
                         .frame(width: 46, height: 37)
                         .contentShape(Capsule())
@@ -115,6 +116,7 @@ struct TimerControls: View {
 
                 Button(action: timer.skip) {
                     Image(systemName: "forward.end.fill")
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(palette.ink)
                         .frame(width: 46, height: 37)
                         .contentShape(Capsule())

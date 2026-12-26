@@ -23,6 +23,32 @@ enum AnalyticsPeriod: String, CaseIterable, Hashable, Sendable {
     var localizationKey: String { "analytics.period." + rawValue }
 }
 
+/// Keep the selected date and period together so a period change reloads one report.
+struct AnalyticsSelection: Equatable, Sendable {
+    var period: AnalyticsPeriod = .week
+    var anchor: Date
+
+    mutating func selectPeriod(_ next: AnalyticsPeriod, now: Date, calendar: Calendar) {
+        guard next != period else { return }
+        let displayed = AnalyticsService.interval(for: period, anchor: anchor, calendar: calendar)
+        // When zooming in from the current period, always focus on today.
+        if displayed.start <= now && now < displayed.end { anchor = now }
+        period = next
+    }
+
+    mutating func navigate(_ direction: Int, now: Date, calendar: Calendar) {
+        let displayed = AnalyticsService.interval(for: period, anchor: anchor, calendar: calendar)
+        guard let next = calendar.date(byAdding: period.component, value: direction, to: displayed.start) else { return }
+        let destination = AnalyticsService.interval(for: period, anchor: next, calendar: calendar)
+        anchor = destination.start <= now && now < destination.end ? now : next
+    }
+
+    mutating func selectDay(_ date: Date) {
+        period = .day
+        anchor = date
+    }
+}
+
 enum AnalyticsFilter: Hashable, Sendable {
     case all
     case unassigned

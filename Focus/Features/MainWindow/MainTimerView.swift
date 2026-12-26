@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MainTimerView: View {
@@ -15,54 +16,14 @@ struct MainTimerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                HStack(spacing: 7) {
-                    LumaMark().fill(palette.accent(for: presentation.phase)).frame(width: 19, height: 19)
-                    Text("Luma").font(.headline.weight(.semibold))
-                }
-                Spacer()
-                Button(action: openAnalytics) {
-                    Image(systemName: "chart.bar.xaxis")
-                        .foregroundStyle(palette.ink)
-                        .padding(9)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(in: .capsule)
-                .help(language.text("analytics.title"))
-                .accessibilityLabel(language.text("analytics.title"))
-
-                Button(action: openHistory) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(palette.ink)
-                        .padding(9)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(in: .capsule)
-                .help(language.text("history.title"))
-                .accessibilityLabel(language.text("history.title"))
-
-                Button(action: openSettings) {
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(palette.ink)
-                        .padding(9)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(in: .capsule)
-                .help(language.text("settings.title"))
-                .accessibilityLabel(language.text("settings.title"))
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 28)
+            titlebar
 
             StorageWarning(timer: timer, language: language)
                 .padding(.horizontal, 22)
 
             Spacer(minLength: 8)
 
-            VStack(spacing: 14) {
+            VStack(spacing: 11) {
                 phaseSelector
 
                 TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
@@ -74,7 +35,7 @@ struct MainTimerView: View {
             }
             .padding(.horizontal, 30)
 
-            Spacer(minLength: 16)
+            Spacer(minLength: 10)
 
             HStack(spacing: 15) {
                 TimerProgress(timer: timer, language: language)
@@ -83,11 +44,56 @@ struct MainTimerView: View {
                     .fixedSize()
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 20)
+            .padding(.bottom, 17)
         }
         .foregroundStyle(palette.ink)
         .background { AuroraBackground(phase: presentation.phase) }
-        .frame(minWidth: 430, minHeight: 415)
+        .frame(minWidth: 430, minHeight: 390)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    /// One shared titlebar row, with room for the native macOS traffic lights.
+    private var titlebar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                LumaMark().fill(palette.accent(for: presentation.phase)).frame(width: 17, height: 17)
+                Text("Luma").font(.headline.weight(.semibold))
+            }
+            Spacer(minLength: 8)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    titlebarButton("chart.bar.xaxis", label: "analytics.title", action: openAnalytics)
+                    titlebarButton("clock.arrow.circlepath", label: "history.title", action: openHistory)
+                    titlebarButton("gearshape", label: "settings.title", action: openSettings)
+                }
+            }
+        }
+        .frame(height: 40)
+        .background {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--benchmark-window"),
+               let index = arguments.firstIndex(of: "--benchmark-titlebar-report"), arguments.indices.contains(index + 1) {
+                TitlebarLayoutProbe(reportURL: URL(fileURLWithPath: arguments[index + 1]))
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.leading, 85)
+        .padding(.trailing, 16)
+        .padding(.top, 2)
+    }
+
+    private func titlebarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.ink)
+                .frame(width: 31, height: 29)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(in: .capsule)
+        .help(language.text(label))
+        .accessibilityLabel(language.text(label))
     }
 
     private var phaseSelector: some View {
@@ -107,4 +113,28 @@ struct MainTimerView: View {
         .frame(maxWidth: 330)
         .disabled(presentation.state != .ready || timer.hasPendingSave)
     }
+}
+
+
+/// Measures the app's own titlebar against its real native traffic-light controls.
+private struct TitlebarLayoutProbe: NSViewRepresentable {
+    let reportURL: URL
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak view] in
+            guard let view, let window = view.window else { return }
+            let titlebar = window.convertToScreen(view.convert(view.bounds, to: nil))
+            let controls = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { window.standardWindowButton($0) }
+                .map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
+            let rightEdge = controls.map(\.maxX).max() ?? window.frame.minX
+            let trafficCenter = controls.first?.midY ?? titlebar.midY
+            let report = "Window size: \(window.frame.size)\nTitlebar top inset: \(window.frame.maxY - titlebar.maxY) pt\nTraffic-light clearance: \(titlebar.minX - rightEdge) pt\nRow center offset: \(trafficCenter - titlebar.midY) pt"
+            try? report.write(to: reportURL, atomically: true, encoding: .utf8)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }

@@ -40,7 +40,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             openAnalytics: openAnalytics, openSettings: openSettings
         ) })
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 510, height: 470),
+            contentRect: NSRect(x: 0, y: 0, width: 510, height: 420),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -49,8 +49,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.contentViewController = hosting
-        window.setContentSize(NSSize(width: 510, height: 470))
-        window.minSize = NSSize(width: 430, height: 435)
+        window.setContentSize(NSSize(width: 510, height: 420))
+        window.contentMinSize = NSSize(width: 430, height: 390)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()

@@ -35,7 +35,7 @@ Choose a project from the project pill before starting a focus session. **New Pr
 
 The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded.
 
-Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
+Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Switching from the current period to Day selects today; historical periods retain their selected date, and returning to the current period restores today. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
 On a second launch of the already-running application from Finder or Spotlight, Luma opens Analytics. Closing the last full window returns to menu-bar-only mode.
 
@@ -117,7 +117,7 @@ Render an isolated settings page using the app's own native view:
 open -n ~/Applications/Luma.app --args --benchmark-settings --benchmark-theme solar --benchmark-appearance dark --benchmark-settings-tab shortcuts --benchmark-language ru --benchmark-render /tmp/luma-settings.png
 ```
 
-This mode exits after rendering and does not access the user's data. `--benchmark-render` also accepts `--benchmark-window` and `--benchmark-popover` for checking layout dimensions and simple controls; native visual-effect layers may not appear in the resulting PNG.
+This mode exits after rendering and does not access the user's data. Add `--benchmark-titlebar-report /tmp/luma-titlebar.txt` to `--benchmark-window` together with `--benchmark-render` to record the titlebar clearance from native window controls. `--benchmark-render` also accepts `--benchmark-window` and `--benchmark-popover` for checking layout dimensions and simple controls; native visual-effect layers may not appear in the resulting PNG.
 
 ## Resource measurements
 
@@ -248,3 +248,7 @@ The popover has a common 260 × 283 pt layout in all three themes. Its footer co
 Release measurement using the same isolated benchmark procedure. Idle remained at 0.0% CPU and 17 MB physical memory. The active timer averaged 1.0% CPU (0.8–1.1%) at 17 MB with the app in accessory mode. Native sound assets are loaded only when a sound is played.
 
 The native popover position check reported a 0.5 pt gap between the status item and its window. The completion-sound check reported two playback starts for two natural interval completions, with banners disabled. The new sound settings were visually checked in the Beam theme.
+
+### 0.7.3 (Compact titlebar and current-day analytics)
+
+Release measurement using the same isolated benchmark procedure. Idle remained at 0.0% CPU and 16–17 MB physical memory. The menu-bar timer averaged 1.5% CPU at 17 MB, and the compact timer window averaged 1.7% CPU at 32 MB. The native titlebar layout check measured a 2 pt top inset and 16 pt clearance beside the traffic-light controls. Calendar selection tests cover current-week to Day, return to the current period and retention of historical selections.

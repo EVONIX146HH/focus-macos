@@ -24,6 +24,33 @@ final class AnalyticsTests: XCTestCase {
         )
     }
 
+    func testCurrentWeekSelectionUsesTodayWhenSwitchingToDay() {
+        let now = date(2026, 12, 26, 13)
+        var selection = AnalyticsSelection(anchor: date(2026, 12, 21))
+        selection.selectPeriod(.day, now: now, calendar: calendar)
+        XCTAssertEqual(selection.period, .day)
+        XCTAssertEqual(selection.anchor, now)
+        let interval = AnalyticsService.interval(for: .day, anchor: selection.anchor, calendar: calendar)
+        XCTAssertEqual(interval.start, date(2026, 12, 26))
+    }
+
+    func testNavigationReturnsToTodayAndRetainsHistoricalHeatmapSelection() {
+        let now = date(2026, 12, 26, 13)
+        var selection = AnalyticsSelection(anchor: now)
+        selection.navigate(-1, now: now, calendar: calendar)
+        XCTAssertEqual(selection.anchor, date(2026, 12, 14))
+        selection.navigate(1, now: now, calendar: calendar)
+        XCTAssertEqual(selection.anchor, now)
+        selection.selectPeriod(.day, now: now, calendar: calendar)
+        XCTAssertEqual(selection.anchor, now)
+
+        let historical = date(2026, 12, 9)
+        selection.selectDay(historical)
+        selection.selectPeriod(.week, now: now, calendar: calendar)
+        selection.selectPeriod(.day, now: now, calendar: calendar)
+        XCTAssertEqual(selection.anchor, historical)
+    }
+
     func testSplitAtMidnightAndYearBoundary() {
         let start = date(2026, 12, 31, 23, 50)
         let entry = segment(start: start, duration: 1200)

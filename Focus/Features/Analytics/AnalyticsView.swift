@@ -27,8 +27,7 @@ struct AnalyticsView: View {
     @Environment(\.lumaTheme) private var theme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
     @State private var hoveredBucket: Int?
-    @State private var period: AnalyticsPeriod = .week
-    @State private var anchor = Date()
+    @State private var selection = AnalyticsSelection(anchor: Date())
     @State private var filter: AnalyticsFilter = .all
     @State private var cachedSegments: [AnalyticsSegment] = []
     @State private var loadedInterval: DateInterval?
@@ -36,6 +35,8 @@ struct AnalyticsView: View {
     @State private var loadFailed = false
     @State private var calendar = Calendar.current
 
+    private var period: AnalyticsPeriod { selection.period }
+    private var anchor: Date { selection.anchor }
     private var locale: Locale { Locale(identifier: language.selection.localization) }
     private var range: DateInterval { AnalyticsService.interval(for: period, anchor: anchor, calendar: calendar) }
     private var title: String {
@@ -70,8 +71,7 @@ struct AnalyticsView: View {
                             heatmap: report.heatmap, language: language, calendar: calendar,
                             selectedDay: period == .day ? anchor : nil
                         ) { date in
-                            anchor = date
-                            period = .day
+                            selection.selectDay(date)
                         }
                         .modifier(CrystalSurface())
                     } else {
@@ -92,8 +92,7 @@ struct AnalyticsView: View {
             .allowsHitTesting(false)
         }
         .onAppear { reload(force: true) }
-        .onChange(of: period) { _, _ in reload() }
-        .onChange(of: anchor) { _, _ in reload() }
+        .onChange(of: selection) { _, _ in reload() }
         .onChange(of: filter) { _, _ in reload() }
         .onChange(of: timer.analyticsRevision) { _, _ in reload(force: true) }
     }
@@ -156,7 +155,10 @@ struct AnalyticsView: View {
                     .font(.system(size: 23, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                Picker(language.text("analytics.period"), selection: $period) {
+                Picker(language.text("analytics.period"), selection: Binding(
+                    get: { selection.period },
+                    set: { selection.selectPeriod($0, now: Date(), calendar: calendar) }
+                )) {
                     ForEach(AnalyticsPeriod.allCases, id: \.self) { item in
                         Text(language.text(item.localizationKey)).tag(item)
                     }
@@ -189,7 +191,7 @@ struct AnalyticsView: View {
                 .accessibilityLabel(language.text("analytics.next"))
 
                 Spacer()
-                Button(language.text("analytics.current")) { anchor = Date() }
+                Button(language.text("analytics.current")) { selection.anchor = Date() }
                     .buttonStyle(.bordered)
             }
             .controlSize(.small)
@@ -215,9 +217,7 @@ struct AnalyticsView: View {
     }
 
     private func navigate(_ direction: Int) {
-        if let date = calendar.date(byAdding: period.component, value: direction, to: range.start) {
-            anchor = date
-        }
+        selection.navigate(direction, now: Date(), calendar: calendar)
     }
 
     private func metricCards(_ report: AnalyticsReport) -> some View {
