@@ -124,7 +124,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        popover.contentViewController = NSHostingController(
+        let hosting = NSHostingController(
             rootView: LumaThemeHost(preferences: preferences) { MenuBarView(
                 timer: timer, language: language,
                 openMainWindow: { [weak self] in
@@ -133,13 +133,41 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 }
             ) }
         )
+        hosting.sizingOptions = .preferredContentSize
+        hosting.view.layoutSubtreeIfNeeded()
+        popover.contentViewController = hosting
+        popover.contentSize = hosting.view.fittingSize
         self.popover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         DispatchQueue.main.async { [weak self, weak popover] in
-            if let self, let popover, self.popover === popover, !popover.isShown {
-                self.popover = nil
-            }
+            guard let self, let popover, self.popover === popover else { return }
+            if !popover.isShown { self.popover = nil }
+            else { self.alignPopoverToStatusItem() }
         }
+    }
+
+    /// On some macOS layouts the native window includes an unexpectedly large offset.
+    /// Keep the arrow horizontally anchored and close the vertical gap only when necessary.
+    private func alignPopoverToStatusItem() {
+        guard let button = statusItem.button, let anchorWindow = button.window,
+              let panel = popover?.contentViewController?.view.window,
+              let screen = anchorWindow.screen else { return }
+        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let desiredTop = min(anchor.minY, screen.visibleFrame.maxY) - 3
+        let offset = desiredTop - panel.frame.maxY
+        guard offset > 8, panel.frame.maxY < anchor.minY else { return }
+        panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: panel.frame.minY + offset))
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        alignPopoverToStatusItem()
+    }
+
+    var benchmarkPositionReport: String {
+        guard let button = statusItem.button, let anchorWindow = button.window else { return "Status item unavailable" }
+        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        guard let panel = popover?.contentViewController?.view.window else { return "Status item: \(anchor); popover unavailable" }
+        return "Status item: \(anchor); popover: \(panel.frame); vertical gap: \(anchor.minY - panel.frame.maxY) pt"
     }
 
     var benchmarkContentView: NSView {

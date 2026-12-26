@@ -50,7 +50,7 @@ open DerivedData/Build/Products/Release/Focus.app
 Click Open Luma in the menu-bar popover, then the gear in the full timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo. All themes share the same Solar timer layout and menu-bar pill shape, and settings panels use the selected palette.
 
 - **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
-- **Notifications:** enable completion notifications, choose focus/break completion and sound, and send a test notification. The app asks for system permission only when explicitly enabled. Skipped and reset intervals do not generate completion notifications.
+- **Notifications:** choose focus/break completion banners and send a test notification. The app requests banner permission only when explicitly enabled. Completion sound is independent of banners and defaults to on. The focus alert uses the macOS Glass sound, and a break uses Ping. Test either sound in Settings. Skipped and reset intervals do not generate completion alerts.
 - **Shortcuts:** record a combination for Start/Pause, Reset, Skip, the menu-bar timer, Analytics or Settings. Shortcuts are initially unassigned. Duplicate or unavailable combinations are rejected. System-wide hot keys use Carbon registration without an accessibility event tap.
 - **General:** select a language and turn on launch at login. Luma starts quietly in the menu bar. The login item uses SMAppService and may require approval in System Settings → Login Items.
 
@@ -99,6 +99,15 @@ The database is stored at `~/Library/Application Support/Focus/focus.sqlite3`. P
 Schema v2 adds a date-range index to existing SQLite databases without replacing previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks.
 
 Previous 0.1/0.2 timer checkpoints are migrated on first launch. History begins with newly recorded focus time because earlier releases did not record sessions. The session, segment and checkpoint commit atomically. If a transaction fails, Focus preserves the transition in memory, stops the timer and offers a retry rather than duplicating the session.
+
+### Completion sound and menu-bar anchor checks
+
+```sh
+open -n ~/Applications/Luma.app --args --verify-completion-sound /tmp/luma-sound-report.txt
+open -n ~/Applications/Luma.app --args --benchmark-popover --benchmark-position-report /tmp/luma-position-report.txt
+```
+
+The first command completes a one-second focus interval and break against an in-memory database, with banners disabled. It records playback start and completion callback count, then exits. The second reports the native popover window and status-item frames. Both use isolated preferences and do not access personal session history.
 
 ## Visual diagnostic
 
@@ -233,3 +242,9 @@ Release on the same Mac, with seven seconds of warm-up and five two-second CPU m
 | Themed settings open | 0.0–0.1% | 34 MB | Regular |
 
 The popover has a common 260 × 283 pt layout in all three themes. Its footer contains only Open Luma and Quit. Visual diagnostics confirmed settings in all three styles, including the Russian timer, notification and shortcut tabs. The native visual-effect layers are only partially captured in the timer diagnostics.
+
+### 0.7.2 (Completion sounds and menu-bar anchor)
+
+Release measurement using the same isolated benchmark procedure. Idle remained at 0.0% CPU and 17 MB physical memory. The active timer averaged 1.0% CPU (0.8–1.1%) at 17 MB with the app in accessory mode. Native sound assets are loaded only when a sound is played.
+
+The native popover position check reported a 0.5 pt gap between the status item and its window. The completion-sound check reported two playback starts for two natural interval completions, with banners disabled. The new sound settings were visually checked in the Beam theme.

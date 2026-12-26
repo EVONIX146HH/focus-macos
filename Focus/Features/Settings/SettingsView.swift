@@ -215,8 +215,6 @@ struct SettingsView: View {
                     .disabled(!preferences.value.notifications.enabled)
                 Toggle(language.text("settings.notification.break"), isOn: binding(\.notifications.breakFinished))
                     .disabled(!preferences.value.notifications.enabled)
-                Toggle(language.text("settings.notification.sound"), isOn: binding(\.notifications.sound))
-                    .disabled(!preferences.value.notifications.enabled)
                 LabeledContent(language.text("settings.status"), value: notificationStatus)
 
                 if notifications.permission == .denied {
@@ -235,6 +233,17 @@ struct SettingsView: View {
                     notifications.test(preferences: preferences.value.notifications, language: language)
                 }
                 .disabled(!preferences.value.notifications.enabled || notifications.permission != .authorized)
+            }
+            SettingsPanel(language.text("settings.sound.section")) {
+                Toggle(language.text("settings.notification.sound"), isOn: binding(\.notifications.sound))
+                Text(language.text("settings.sound.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button(language.text("settings.sound.testFocus")) { notifications.playCompletionSound(for: .focus) }
+                    Button(language.text("settings.sound.testBreak")) { notifications.playCompletionSound(for: .shortBreak) }
+                }
+                .disabled(!notifications.canConfigure)
             }
         }
     }

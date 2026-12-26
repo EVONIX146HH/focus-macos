@@ -76,3 +76,35 @@ func verifySystemIntegrations(reportURL: URL, language: LanguageSettings) async 
     }
     record("Complete")
 }
+
+
+/// Explicit isolated check of a natural focus and break completion without notification banners.
+@MainActor
+func verifyCompletionSound(reportURL: URL) async {
+    var lines: [String] = []
+    do {
+        let store = try SQLiteStore()
+        var now = 0.0
+        let config = TimerConfiguration(focusDuration: 1, shortBreakDuration: 1, longBreakDuration: 1)
+        let timer = try TimerController(store: store, defaults: nil, configuration: config, now: { now })
+        let notifications = NotificationService(canConfigure: true)
+        let preferences = NotificationPreferences()
+        let language = LanguageSettings(defaults: nil)
+        timer.observeIntervalCompletion { phase in
+            notifications.intervalFinished(phase, preferences: preferences, language: language)
+            lines.append("\(phase.rawValue) completion: sound playback \(notifications.isCompletionSoundPlaying ? "started" : "not started")")
+        }
+        timer.toggle()
+        now = 1
+        timer.refresh()
+        timer.refresh()
+        try? await Task.sleep(for: .seconds(2))
+        timer.toggle()
+        now = 2
+        timer.refresh()
+        timer.refresh()
+        try? await Task.sleep(for: .seconds(2))
+        lines.append("Completion callbacks: \(lines.count) (expected 2)")
+    } catch { lines.append("Error: \(error)") }
+    try? lines.joined(separator: "\n").write(to: reportURL, atomically: true, encoding: .utf8)
+}

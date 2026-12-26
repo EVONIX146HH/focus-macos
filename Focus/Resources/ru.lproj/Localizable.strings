@@ -117,7 +117,7 @@
 "settings.notification.enable" = "Включить уведомления";
 "settings.notification.focus" = "По завершении фокуса";
 "settings.notification.break" = "По завершении перерыва";
-"settings.notification.sound" = "Звук уведомлений";
+"settings.notification.sound" = "Сигнал об окончании интервала";
 "settings.notification.unknown" = "Проверка разрешения…";
 "settings.notification.notDetermined" = "Разрешение не запрошено";
 "settings.notification.authorized" = "Разрешены";
@@ -151,3 +151,8 @@
 "settings.appearance.system" = "Системное";
 "settings.appearance.light" = "Светлое";
 "settings.appearance.dark" = "Тёмное";
+
+"settings.sound.section" = "Звуковой сигнал";
+"settings.sound.detail" = "Звучит в конце фокуса или перерыва, независимо от системных уведомлений.";
+"settings.sound.testFocus" = "Проверить звук фокуса";
+"settings.sound.testBreak" = "Проверить звук перерыва";

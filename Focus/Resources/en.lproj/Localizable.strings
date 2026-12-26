@@ -117,7 +117,7 @@
 "settings.notification.enable" = "Enable notifications";
 "settings.notification.focus" = "When focus ends";
 "settings.notification.break" = "When a break ends";
-"settings.notification.sound" = "Play notification sound";
+"settings.notification.sound" = "Play sound when an interval ends";
 "settings.notification.unknown" = "Checking permissions…";
 "settings.notification.notDetermined" = "Permission not requested";
 "settings.notification.authorized" = "Allowed";
@@ -151,3 +151,8 @@
 "settings.appearance.system" = "System";
 "settings.appearance.light" = "Light";
 "settings.appearance.dark" = "Dark";
+
+"settings.sound.section" = "Completion sound";
+"settings.sound.detail" = "Plays at the end of each focus or break interval, independently of notification banners.";
+"settings.sound.testFocus" = "Test focus sound";
+"settings.sound.testBreak" = "Test break sound";

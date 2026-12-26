@@ -37,6 +37,7 @@ struct NotificationPreferences: Codable, Equatable, Sendable {
     var enabled = false
     var focusFinished = true
     var breakFinished = true
+    // Independent local completion alert, including when banners are disabled.
     var sound = true
 
     func includes(_ phase: TimerPhase) -> Bool {

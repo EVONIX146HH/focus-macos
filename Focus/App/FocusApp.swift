@@ -26,6 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--verify-completion-sound"), arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            Task {
+                await verifyCompletionSound(reportURL: url)
+                NSApplication.shared.terminate(nil)
+            }
+            return
+        }
         if let index = arguments.firstIndex(of: "--verify-system"), arguments.indices.contains(index + 1) {
             let url = URL(fileURLWithPath: arguments[index + 1])
             Task {
@@ -143,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if benchmarkRunning { timerController.toggle() }
         if benchmarkPopover {
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 self?.menuBarController?.showPopover()
             }
         }
@@ -158,6 +166,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
         } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
+        }
+
+        if benchmarkPopover, let index = arguments.firstIndex(of: "--benchmark-position-report"),
+           arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                if let report = self?.menuBarController?.benchmarkPositionReport {
+                    try? report.write(to: url, atomically: true, encoding: .utf8)
+                }
+                NSApplication.shared.terminate(nil)
+            }
         }
 
         // A local visual diagnostic of the app's own isolated view, never the desktop.
