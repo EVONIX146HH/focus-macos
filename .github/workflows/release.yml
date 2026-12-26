@@ -1,0 +1,65 @@
+name: Publish macOS release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build, test and package Luma
+        run: bash Scripts/build-release.sh dist "${GITHUB_REF_NAME#v}"
+
+      - name: Publish binaries and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          name="Luma-$version-macOS-universal"
+          notes="$RUNNER_TEMP/luma-release-notes.md"
+          cat > "$notes" <<'NOTES'
+          ## Luma for macOS
+
+          A lightweight native menu-bar Pomodoro timer with project tracking, local session history, analytics, three themes, customizable intervals, completion sounds and global shortcuts.
+
+          Requires macOS 26 or later on an Apple Silicon or compatible Intel Mac.
+
+          ### Installation
+
+          1. Download the DMG below and open it.
+          2. Drag Luma.app into Applications, eject the disk image, then launch Luma.
+          3. Click the countdown in the menu bar to open the timer.
+
+          The ZIP contains the same application as an alternative to the disk image. The SHA-256 file contains checksums for both downloads.
+
+          This build uses ad-hoc signing and has not been notarized by Apple. On first launch, macOS may require explicit approval for this particular app in Privacy & Security. See [Apple's app-opening guidance](https://support.apple.com/en-us/102445).
+          NOTES
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$tag" "dist/$name.dmg" "dist/$name.zip" dist/SHA256SUMS.txt --clobber
+              gh release edit "$tag" --draft=false --latest
+            else
+              echo "The release already exists; refusing to modify published assets."
+              exit 0
+            fi
+          else
+            gh release create "$tag" "dist/$name.dmg" "dist/$name.zip" dist/SHA256SUMS.txt \
+              --verify-tag --title "Luma $version" --notes-file "$notes" --latest
+          fi

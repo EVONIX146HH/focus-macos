@@ -2,6 +2,12 @@
 
 A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built with Swift, AppKit and SwiftUI, with an emphasis on a small footprint and a calm, minimal interface.
 
+## Download
+
+[Download the latest Luma for macOS](https://github.com/EVONIX146HH/focus-macos/releases/latest).
+
+Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel Macs. Open the downloaded DMG, drag Luma.app into Applications, and launch it. The ZIP is an alternative containing the same app. Release builds use ad-hoc signing and have not been notarized by Apple. macOS may require approval for this particular app on first launch ([Apple's guidance](https://support.apple.com/en-us/102445)).
+
 ## Features
 
 - Configurable focus, short break and long break durations (25/5/15 minutes by default), with a configurable number of focus sessions per cycle (four by default).
@@ -20,7 +26,7 @@ A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built 
 
 ## Getting started
 
-Requires macOS 26+ and Xcode 26+.
+Building from source requires macOS 26+ and Xcode 26+.
 
 Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Luma starts quietly in the menu bar. Click the countdown for compact timer controls. Open Luma from the popover and use the gear in the timer window for Settings. The Dock icon appears only while a full application window is open.
 
@@ -44,6 +50,10 @@ Run the built application without Xcode. You can copy the built `Focus.app` to y
 ```sh
 open DerivedData/Build/Products/Release/Focus.app
 ```
+
+## Packaging and publishing
+
+Run `bash Scripts/build-release.sh dist` from the repository root to test, build and package a universal application as DMG and ZIP in the requested output directory. The script checks app signatures and both architectures, verifies the disk image, extracts the ZIP for verification, and generates SHA-256 checksums. A version tag such as `v0.7.4` triggers the release workflow, which requires the tag version to match the app's bundle version and uploads the verified files to GitHub Releases.
 
 ## Settings
 
