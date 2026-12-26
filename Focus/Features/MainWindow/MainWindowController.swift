@@ -58,6 +58,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         windowPresentation.show(window)
     }
 
+    var benchmarkContentView: NSView? { window?.contentViewController?.view }
+
     func windowWillClose(_ notification: Notification) {
         // The menu-bar timer owns the running session. Release the window and view tree.
         if let closing = notification.object as? NSWindow { windowPresentation.closed(closing) }

@@ -8,10 +8,14 @@ struct SettingsView: View {
     let loginItem: LoginItemService
     let hotKeys: GlobalHotKeys
 
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+
     @State private var tab: SettingsTab = .general
     @State private var shortcutError: ShortcutAssignmentResult?
 
-    private enum SettingsTab: Hashable {
+    private enum SettingsTab: String, Hashable {
         case general, timer, notifications, shortcuts
     }
 
@@ -36,11 +40,25 @@ struct SettingsView: View {
                 case .shortcuts: shortcuts
                 }
             }
-            .frame(maxWidth: 660, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            LinearGradient(colors: [palette.background, palette.sidebar], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .foregroundStyle(palette.ink)
+        .toggleStyle(.switch)
+        .labeledContentStyle(SettingsLabelStyle())
         .onDisappear { hotKeys.resumeAfterRecording() }
-        .onAppear(perform: refreshSystemSettings)
+        .onAppear {
+            refreshSystemSettings()
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--benchmark-settings"),
+               let index = arguments.firstIndex(of: "--benchmark-settings-tab"),
+               arguments.indices.contains(index + 1), let selected = SettingsTab(rawValue: arguments[index + 1]) {
+                tab = selected
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshSystemSettings()
         }
@@ -50,8 +68,8 @@ struct SettingsView: View {
     }
 
     private var general: some View {
-        Form {
-            Section(language.text("settings.appearance")) {
+        SettingsPage {
+            SettingsPanel(language.text("settings.appearance")) {
                 LabeledContent(language.text("settings.theme")) {
                     HStack(spacing: 8) {
                         ForEach(LumaTheme.allCases, id: \.self) { theme in
@@ -60,9 +78,10 @@ struct SettingsView: View {
                             } label: {
                                 ThemePreview(theme: theme)
                                     .padding(7)
-                                    .background(preferences.value.theme == theme ? Color.accentColor.opacity(0.13) : Color.secondary.opacity(0.07),
+                                    .background(preferences.value.theme == theme ? palette.focus.opacity(0.16) : palette.ink.opacity(0.055),
                                                 in: RoundedRectangle(cornerRadius: 9))
-                                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(preferences.value.theme == theme ? Color.accentColor : Color.clear, lineWidth: 1.5) }
+                                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(preferences.value.theme == theme ? palette.focus : palette.border, lineWidth: 1.5) }
+                                    .foregroundStyle(preferences.value.theme == theme ? palette.focus : palette.ink)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -71,19 +90,29 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Picker(language.text("settings.appearance.mode"), selection: binding(\.appearance)) {
-                    ForEach(LumaAppearance.allCases, id: \.self) { item in
-                        Text(language.text(item.localizationKey)).tag(item)
+                LabeledContent(language.text("settings.appearance.mode")) {
+                    Picker("", selection: binding(\.appearance)) {
+                        ForEach(LumaAppearance.allCases, id: \.self) { item in
+                            Text(language.text(item.localizationKey)).tag(item)
+                        }
                     }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel(language.text("settings.appearance.mode"))
                 }
-                Picker(language.text("language.title"), selection: Binding(
-                    get: { language.selection },
-                    set: { language.select($0) }
-                )) {
-                    ForEach(AppLanguage.allCases, id: \.self) { item in
-                        Text(item == .system ? language.text("language.system") : item.displayName)
-                            .tag(item)
+                LabeledContent(language.text("language.title")) {
+                    Picker("", selection: Binding(
+                        get: { language.selection },
+                        set: { language.select($0) }
+                    )) {
+                        ForEach(AppLanguage.allCases, id: \.self) { item in
+                            Text(item == .system ? language.text("language.system") : item.displayName)
+                                .tag(item)
+                        }
                     }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel(language.text("language.title"))
                 }
                 LabeledContent(language.text("settings.menuBar"), value: language.text("settings.menuBar.on"))
                 Text(language.text("settings.menuBar.detail"))
@@ -93,7 +122,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section(language.text("settings.startup")) {
+            SettingsPanel(language.text("settings.startup")) {
                 Toggle(language.text("settings.login.toggle"), isOn: Binding(
                     get: { loginItem.isRegistered },
                     set: { loginItem.setEnabled($0) }
@@ -112,7 +141,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var loginStatus: String {
@@ -125,8 +153,8 @@ struct SettingsView: View {
     }
 
     private var timer: some View {
-        Form {
-            Section(language.text("settings.intervals")) {
+        SettingsPage {
+            SettingsPanel(language.text("settings.intervals")) {
                 numberRow("phase.focus", binding: binding(\.intervals.focusMinutes),
                           range: IntervalPreferences.minuteRange, unit: "settings.minutes")
                 numberRow("phase.shortBreak", binding: binding(\.intervals.shortBreakMinutes),
@@ -134,7 +162,7 @@ struct SettingsView: View {
                 numberRow("phase.longBreak", binding: binding(\.intervals.longBreakMinutes),
                           range: IntervalPreferences.minuteRange, unit: "settings.minutes")
             }
-            Section(language.text("settings.cycle")) {
+            SettingsPanel(language.text("settings.cycle")) {
                 numberRow("settings.cycle.count", binding: binding(\.intervals.sessionsPerCycle),
                           range: IntervalPreferences.cycleRange, unit: nil)
                 Text(language.text("settings.intervals.detail"))
@@ -145,7 +173,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func numberRow(
@@ -173,8 +200,8 @@ struct SettingsView: View {
     }
 
     private var notificationSettings: some View {
-        Form {
-            Section(language.text("settings.notifications")) {
+        SettingsPage {
+            SettingsPanel(language.text("settings.notifications")) {
                 Toggle(language.text("settings.notification.enable"), isOn: Binding(
                     get: { preferences.value.notifications.enabled },
                     set: { enabled in
@@ -210,7 +237,6 @@ struct SettingsView: View {
                 .disabled(!preferences.value.notifications.enabled || notifications.permission != .authorized)
             }
         }
-        .formStyle(.grouped)
     }
 
     private var notificationStatus: String {
@@ -223,8 +249,8 @@ struct SettingsView: View {
     }
 
     private var shortcuts: some View {
-        Form {
-            Section(language.text("settings.shortcuts")) {
+        SettingsPage {
+            SettingsPanel(language.text("settings.shortcuts")) {
                 ForEach(ShortcutAction.allCases, id: \.self) { action in
                     LabeledContent(language.text(action.localizationKey)) {
                         HStack(spacing: 8) {
@@ -274,7 +300,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func shortcutErrorText(_ result: ShortcutAssignmentResult) -> String {
@@ -296,5 +321,76 @@ struct SettingsView: View {
     private func refreshSystemSettings() {
         loginItem.refresh()
         notifications.refresh()
+    }
+}
+
+
+/// The settings page uses the same opaque theme surfaces as Crystal analytics.
+private struct SettingsPage<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                content
+            }
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 24)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollContentBackground(.hidden)
+    }
+}
+
+private struct SettingsPanel<Content: View>: View {
+    let title: String
+    let content: Content
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        let palette = theme.palette(dark: colorScheme == .dark)
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, 2)
+            Group(subviews: content) { rows in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id {
+                            Rectangle().fill(palette.border).frame(height: 1)
+                        }
+                        row
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 11)
+                    }
+                }
+                .padding(.horizontal, 15)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 13))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 13).strokeBorder(palette.border, lineWidth: 1)
+                }
+            }
+        }
+    }
+}
+
+/// Align labels and values without relying on the system Form's gray background.
+private struct SettingsLabelStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            configuration.label
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 10)
+            configuration.content
+        }
     }
 }

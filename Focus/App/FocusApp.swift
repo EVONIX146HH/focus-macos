@@ -46,6 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let language = LanguageSettings(defaults: defaults)
         let preferences = PreferencesStore(defaults: defaults)
         if isBenchmark {
+            if let index = arguments.firstIndex(of: "--benchmark-language"), arguments.indices.contains(index + 1),
+               let selection = AppLanguage(rawValue: arguments[index + 1]) {
+                language.select(selection)
+            }
             if let index = arguments.firstIndex(of: "--benchmark-theme"), arguments.indices.contains(index + 1),
                let theme = LumaTheme(rawValue: arguments[index + 1]) {
                 preferences.update { $0.theme = theme }
@@ -115,8 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         menuBarController = MenuBarController(
             timer: timerController, language: language, preferences: preferences,
-            openMainWindow: openTimer, openHistory: openHistory, openAnalytics: openAnalytics,
-            openSettings: openSettings
+            openMainWindow: openTimer
         )
         hotKeys.onAction = { [weak self] action in
             guard let self else { return }
@@ -155,6 +158,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
         } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
+        }
+
+        // A local visual diagnostic of the app's own isolated view, never the desktop.
+        if isBenchmark, let index = arguments.firstIndex(of: "--benchmark-render"),
+           arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, let view = self.workspaceWindowController?.benchmarkContentView
+                    ?? self.mainWindowController?.benchmarkContentView
+                    ?? self.menuBarController?.benchmarkContentView else { return }
+                let temporaryWindow: NSWindow?
+                if view.window == nil {
+                    let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+                    window.contentView = view
+                    window.displayIfNeeded()
+                    temporaryWindow = window
+                } else { temporaryWindow = nil }
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+                if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
+                }
+                withExtendedLifetime(temporaryWindow) {}
+                NSApplication.shared.terminate(nil)
+            }
         }
 
         let workspace = NSWorkspace.shared

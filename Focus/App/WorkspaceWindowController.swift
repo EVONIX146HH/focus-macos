@@ -132,6 +132,8 @@ final class WorkspaceWindowController: NSObject, NSWindowDelegate {
         windowPresentation.show(window)
     }
 
+    var benchmarkContentView: NSView? { window?.contentViewController?.view }
+
     func close() { window?.close() }
 
     func windowWillClose(_ notification: Notification) {

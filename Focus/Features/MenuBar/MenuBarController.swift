@@ -8,9 +8,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let preferences: PreferencesStore
     private var theme: LumaTheme
     private let openMainWindow: () -> Void
-    private let openHistory: () -> Void
-    private let openAnalytics: () -> Void
-    private let openSettings: () -> Void
     private let statusItem: NSStatusItem
     private let font: NSFont
     private var pillSize: NSSize
@@ -22,17 +19,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     init(
         timer: TimerController, language: LanguageSettings, preferences: PreferencesStore,
-        openMainWindow: @escaping () -> Void, openHistory: @escaping () -> Void,
-        openAnalytics: @escaping () -> Void, openSettings: @escaping () -> Void
+        openMainWindow: @escaping () -> Void
     ) {
         self.timer = timer
         self.language = language
         self.preferences = preferences
         theme = preferences.value.theme
         self.openMainWindow = openMainWindow
-        self.openHistory = openHistory
-        self.openAnalytics = openAnalytics
-        self.openSettings = openSettings
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         self.font = font
         let titleWidth = ("00:00" as NSString).size(withAttributes: [.font: font]).width
@@ -92,11 +85,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             let color = theme.statusColor(phase: phase, state: state)
             color.setFill()
             let rect = NSRect(origin: .zero, size: pillSize)
-            let path = NSBezierPath(roundedRect: rect, xRadius: theme.statusRadius, yRadius: theme.statusRadius)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
             path.fill()
-            if theme != .beam {
-                NSGradient(starting: color.blended(withFraction: 0.13, of: .white) ?? color, ending: color)?.draw(in: path, angle: -90)
-            }
+            NSGradient(starting: color.blended(withFraction: 0.13, of: .white) ?? color, ending: color)?.draw(in: path, angle: -90)
             backdrop.unlockFocus()
             pillBackdrop = backdrop
         }
@@ -139,18 +130,6 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 openMainWindow: { [weak self] in
                     self?.popover?.performClose(nil)
                     self?.openMainWindow()
-                },
-                openHistory: { [weak self] in
-                    self?.popover?.performClose(nil)
-                    self?.openHistory()
-                },
-                openAnalytics: { [weak self] in
-                    self?.popover?.performClose(nil)
-                    self?.openAnalytics()
-                },
-                openSettings: { [weak self] in
-                    self?.popover?.performClose(nil)
-                    self?.openSettings()
                 }
             ) }
         )
@@ -161,6 +140,16 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 self.popover = nil
             }
         }
+    }
+
+    var benchmarkContentView: NSView {
+        if let view = popover?.contentViewController?.view { return view }
+        // If a status item is hidden by a crowded menu bar, render its own content separately.
+        let view = NSHostingView(rootView: LumaThemeHost(preferences: preferences) {
+            MenuBarView(timer: timer, language: language, openMainWindow: {})
+        })
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        return view
     }
 
     func popoverDidClose(_ notification: Notification) {

@@ -65,12 +65,8 @@ struct MainTimerView: View {
             VStack(spacing: 14) {
                 phaseSelector
 
-                TimerReadout(timer: timer, language: language, fontSize: theme == .prism ? 92 : 108, showsCaption: true)
-                    .frame(maxWidth: .infinity, alignment: theme == .beam ? .leading : .center)
-                    .padding(.leading, theme == .beam ? 15 : 0)
-                    .overlay(alignment: .leading) {
-                        if theme == .beam { Capsule().fill(palette.accent(for: presentation.phase)).frame(width: 3).padding(.vertical, 8) }
-                    }
+                TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
+                    .frame(maxWidth: .infinity, alignment: .center)
 
                 ProjectPicker(timer: timer, language: language)
                 TimerControls(timer: timer, language: language, prominent: true)

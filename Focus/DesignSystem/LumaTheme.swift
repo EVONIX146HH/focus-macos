@@ -65,13 +65,7 @@ extension LumaTheme {
         }
     }
 
-    var statusRadius: CGFloat {
-        switch self {
-        case .solar: 10
-        case .prism: 7
-        case .beam: 5
-        }
-    }
+
 }
 
 private struct LumaThemeKey: EnvironmentKey {

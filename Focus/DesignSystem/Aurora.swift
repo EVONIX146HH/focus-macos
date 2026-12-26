@@ -12,7 +12,7 @@ struct AuroraBackground: View {
         LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             .overlay {
                 RadialGradient(
-                    colors: [theme.palette(dark: colorScheme == .dark).accent(for: phase).opacity(theme == .beam ? 0.02 : 0.12), .clear],
+                    colors: [theme.palette(dark: colorScheme == .dark).accent(for: phase).opacity(0.12), .clear],
                     center: .topLeading,
                     startRadius: 0,
                     endRadius: 420
@@ -28,9 +28,6 @@ struct TimerReadout: View {
     let language: LanguageSettings
     let fontSize: CGFloat
     var showsCaption = false
-    @Environment(\.lumaTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
         let timeText = timer.snapshot.timeText
         VStack(spacing: 4) {
@@ -49,15 +46,7 @@ struct TimerReadout: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, theme == .prism ? 12 : 0)
-        .overlay {
-            if theme == .prism && showsCaption {
-                Capsule().trim(from: 0.05, to: 0.78)
-                    .stroke(theme.palette(dark: colorScheme == .dark).accent(for: timer.presentation.phase).opacity(0.35), lineWidth: 1)
-                    .padding(.horizontal, -9)
-                    .allowsHitTesting(false)
-            }
-        }
+
     }
 }
 
@@ -68,9 +57,18 @@ struct TimerProgress: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ProgressView(value: timer.snapshot.progress)
-            .tint(theme.palette(dark: colorScheme == .dark).accent(for: timer.presentation.phase))
-            .accessibilityLabel(language.text("timer.progress"))
+        let palette = theme.palette(dark: colorScheme == .dark)
+        let progress = min(1, max(0, timer.snapshot.progress))
+        GeometryReader { geometry in
+            Capsule().fill(palette.ink.opacity(0.15))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(palette.accent(for: timer.presentation.phase))
+                        .frame(width: geometry.size.width * progress)
+                }
+        }
+        .frame(height: 5)
+        .accessibilityLabel(language.text("timer.progress"))
+        .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
     }
 }
 

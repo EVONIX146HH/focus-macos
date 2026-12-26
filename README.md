@@ -22,7 +22,7 @@ A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built 
 
 Requires macOS 26+ and Xcode 26+.
 
-Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Luma starts quietly in the menu bar. Click the countdown for timer controls and the gear for Settings. The Dock icon appears only while a full application window is open.
+Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Luma starts quietly in the menu bar. Click the countdown for compact timer controls. Open Luma from the popover and use the gear in the timer window for Settings. The Dock icon appears only while a full application window is open.
 
 Build and test from a terminal:
 
@@ -35,7 +35,7 @@ Choose a project from the project pill before starting a focus session. **New Pr
 
 The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded.
 
-Open **Analytics** (bar chart icon) from either the timer window or the menu-bar popover. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
+Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
 On a second launch of the already-running application from Finder or Spotlight, Luma opens Analytics. Closing the last full window returns to menu-bar-only mode.
 
@@ -47,7 +47,7 @@ open DerivedData/Build/Products/Release/Focus.app
 
 ## Settings
 
-Click the gear in the menu-bar popover or timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo.
+Click Open Luma in the menu-bar popover, then the gear in the full timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo. All themes share the same Solar timer layout and menu-bar pill shape, and settings panels use the selected palette.
 
 - **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
 - **Notifications:** enable completion notifications, choose focus/break completion and sound, and send a test notification. The app asks for system permission only when explicitly enabled. Skipped and reset intervals do not generate completion notifications.
@@ -85,7 +85,7 @@ swift Scripts/GenerateIcons.swift Focus/Resources
 - `Focus/Features/Projects`: shared project picker and native project editor.
 - `Focus/Features/History`: history page, queried on demand when opened or when a session changes.
 - `Focus/Features/Analytics`: on-demand Crystal dashboard using Swift Charts and a lightweight Canvas heatmap.
-- `Focus/Features/Settings`: native settings tabs and shortcut recorder.
+- `Focus/Features/Settings`: themed settings panels with native controls, tabs and shortcut recorder.
 - `Focus/DesignSystem`: reusable Aurora gradients and timer controls.
 - `Focus/Resources`: English and Russian localization resources.
 - `Tests`: deterministic timer, SQLite and analytics tests, including interval recovery, archived projects, period boundaries, daylight-saving transitions and schema migration.
@@ -99,6 +99,16 @@ The database is stored at `~/Library/Application Support/Focus/focus.sqlite3`. P
 Schema v2 adds a date-range index to existing SQLite databases without replacing previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks.
 
 Previous 0.1/0.2 timer checkpoints are migrated on first launch. History begins with newly recorded focus time because earlier releases did not record sessions. The session, segment and checkpoint commit atomically. If a transaction fails, Focus preserves the transition in memory, stops the timer and offers a retry rather than duplicating the session.
+
+## Visual diagnostic
+
+Render an isolated settings page using the app's own native view:
+
+```sh
+open -n ~/Applications/Luma.app --args --benchmark-settings --benchmark-theme solar --benchmark-appearance dark --benchmark-settings-tab shortcuts --benchmark-language ru --benchmark-render /tmp/luma-settings.png
+```
+
+This mode exits after rendering and does not access the user's data. `--benchmark-render` also accepts `--benchmark-window` and `--benchmark-popover` for checking layout dimensions and simple controls; native visual-effect layers may not appear in the resulting PNG.
 
 ## Resource measurements
 
@@ -211,3 +221,15 @@ Release on the same Mac, with seven seconds of warm-up and five two-second CPU m
 | Beam, light analytics closed | 1.3–1.9% (1.7% average) | 39–42 MB | Accessory |
 
 Release bundle size: approximately 8.6 MB, including all three high-resolution icon assets. Alternate Dock images are loaded only when a full window opens and released when the app returns to accessory mode. Theme preferences and the menu-bar backdrop update on changes; there is still only one timer display tick per second while running.
+
+### 0.7.1 (Themed settings and compact timer)
+
+Release on the same Mac, with seven seconds of warm-up and five two-second CPU measurements.
+
+| Mode | CPU | Physical memory | Dock policy |
+| --- | --- | --- | --- |
+| Idle | 0.0% | 16–17 MB | Accessory |
+| Active countdown | 1.2–1.4% (1.3% average) | 17 MB | Accessory |
+| Themed settings open | 0.0–0.1% | 34 MB | Regular |
+
+The popover has a common 260 × 283 pt layout in all three themes. Its footer contains only Open Luma and Quit. Visual diagnostics confirmed settings in all three styles, including the Russian timer, notification and shortcut tabs. The native visual-effect layers are only partially captured in the timer diagnostics.
