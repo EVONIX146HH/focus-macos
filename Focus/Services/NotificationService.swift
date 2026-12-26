@@ -94,6 +94,6 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        notification.request.content.sound == nil ? [.banner, .list] : [.banner, .list, .sound]
     }
 }

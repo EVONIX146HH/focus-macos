@@ -12,7 +12,7 @@ A lightweight native Pomodoro timer for macOS. Focus is built with Swift, AppKit
 - Automatic light and dark appearance, pause when the Mac goes to sleep, and local timer checkpoint recovery.
 - Shared project selection in the menu-bar popover and the main window, with project creation, editing, colors and reversible archiving.
 - A local SQLite history of completed and ended-early focus sessions, including sessions without a project and their actual active durations.
-- Crystal analytics for day, week, month and year, with project breakdowns, period navigation and an interactive annual activity heatmap.
+- Crystal analytics for day, week, month and year, with project breakdowns, period navigation, hover durations on the chart and an interactive annual activity heatmap.
 - A menu-bar-first macOS app with no Dock icon while its windows are closed. Opening Analytics, Settings, History or the timer window temporarily shows the app in the Dock.
 - Optional native notifications and sound, configurable system-wide keyboard shortcuts, and launch at login.
 - No third-party dependencies.
@@ -34,7 +34,7 @@ Choose a project from the project pill before starting a focus session. **New Pr
 
 The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded.
 
-Open **Analytics** (bar chart icon) from either the timer window or the menu-bar popover. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
+Open **Analytics** (bar chart icon) from either the timer window or the menu-bar popover. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
 On a second launch of the already-running application from Finder or Spotlight, Focus opens Analytics. Closing the last full window returns to menu-bar-only mode.
 
@@ -53,6 +53,16 @@ Click the gear in the menu-bar popover or timer window. The application menu als
 - **Shortcuts:** record a combination for Start/Pause, Reset, Skip, the menu-bar timer, Analytics or Settings. Shortcuts are initially unassigned. Duplicate or unavailable combinations are rejected. System-wide hot keys use Carbon registration without an accessibility event tap.
 - **General:** select a language and turn on launch at login. Focus starts quietly in the menu bar. The login item uses SMAppService and may require approval in System Settings → Login Items.
 
+### System integration smoke check
+
+Quit Focus normally, then run the installed application with `--verify-system /tmp/focus-integration-report.txt`:
+
+```sh
+open -n ~/Applications/Focus.app --args --verify-system /tmp/focus-integration-report.txt
+```
+
+This explicit diagnostic temporarily registers a shortcut, checks its Carbon callback and tests registering and removing the login item if it was initially off. It requests notification permission if needed and sends one test notification if authorized. It does not open the personal session database. The report records whether macOS registered the login item and delivered the notification. A physical shortcut press and an actual logout/login still require an interactive test.
+
 ## Architecture
 
 - `Focus/Core/Timer`: pure timer state machine using monotonic time and actual focus-segment tracking.
@@ -60,11 +70,11 @@ Click the gear in the menu-bar popover or timer window. The application menu als
 - `Focus/Core/Analytics`: calendar-aware, project-filtered aggregation of confirmed active segments.
 - `Focus/Core/Settings`: validated Codable preferences stored in UserDefaults.
 - `Focus/Services`: native window activation, local notifications, registered global shortcuts and the system login item.
-- `Focus/App`: application lifecycle, shared timer/project controller and language settings.
+- `Focus/App`: application lifecycle, shared workspace window, timer/project controller and language settings.
 - `Focus/Features/MenuBar`: a fixed-width AppKit status item and on-demand SwiftUI popover.
 - `Focus/Features/MainWindow`: a lazily created native window that shares the menu-bar timer.
 - `Focus/Features/Projects`: shared project picker and native project editor.
-- `Focus/Features/History`: history window, queried on demand when opened or when a session changes.
+- `Focus/Features/History`: history page, queried on demand when opened or when a session changes.
 - `Focus/Features/Analytics`: on-demand Crystal dashboard using Swift Charts and a lightweight Canvas heatmap.
 - `Focus/Features/Settings`: native settings tabs and shortcut recorder.
 - `Focus/DesignSystem`: reusable Aurora gradients and timer controls.
@@ -161,3 +171,16 @@ Release on the same Mac, with a seven-second warm-up and five two-second CPU mea
 | Settings open, timer idle | 0.0–3.9% (1.0% average) | 42 MB | Regular |
 
 Release bundle size: approximately 5.2 MB. Physical memory can remain higher after a window closes because loaded native frameworks and caches remain resident. Preferences are saved on changes; registered hot keys, native notifications and login items do not need a polling loop.
+
+### 0.6.0 (Unified workspace and native integration verification)
+
+Release on the same Mac, with the same seven-second warm-up and five two-second CPU measurements.
+
+| Mode | CPU | Physical memory | Dock policy |
+| --- | --- | --- | --- |
+| Idle | 0.0% | 17 MB | Accessory |
+| Active countdown, menu bar only | 1.5–1.9% (1.7% average) | 17–18 MB | Accessory |
+| Active countdown, populated analytics open | 0.9–1.3% (1.1% average) | 43–45 MB | Regular |
+| Active countdown, analytics closed | 1.2–1.4% (1.3% average) | 38–40 MB | Accessory |
+
+Release bundle size: approximately 5.4 MB. On the installed build, Carbon registration succeeded and the event handler returned two callbacks for two distinct presses, ignoring a repeated press. The native notification was delivered after authorization. SMAppService registered the login item as enabled and removed it again, restoring the original disabled state. A physical global key press and a full logout/login were not exercised in this check.

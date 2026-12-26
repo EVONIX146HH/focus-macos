@@ -21,9 +21,8 @@ private struct CrystalSurface: ViewModifier {
 struct AnalyticsView: View {
     let timer: TimerController
     let language: LanguageSettings
-    let openTimer: () -> Void
-    let openHistory: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @State private var hoveredBucket: Int?
     @State private var period: AnalyticsPeriod = .week
     @State private var anchor = Date()
     @State private var filter: AnalyticsFilter = .all
@@ -79,7 +78,7 @@ struct AnalyticsView: View {
                 .padding(20)
             }
         }
-        .frame(minWidth: 820, minHeight: 565)
+        .frame(minWidth: 820, minHeight: 520)
         .background {
             LinearGradient(
                 colors: colorScheme == .dark
@@ -99,17 +98,10 @@ struct AnalyticsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button(action: openTimer) { navLabel("timer.window", icon: "timer") }
-                .buttonStyle(.plain)
-            navLabel("analytics.title", icon: "chart.bar.xaxis")
-                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-            Button(action: openHistory) { navLabel("history.title", icon: "clock.arrow.circlepath") }
-                .buttonStyle(.plain)
-
             Text(language.text("analytics.projects"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.top, 21)
+                .padding(.top, 8)
                 .padding(.horizontal, 9)
                 .padding(.bottom, 5)
 
@@ -129,14 +121,6 @@ struct AnalyticsView: View {
         .frame(width: 155)
         .frame(maxHeight: .infinity)
         .background(colorScheme == .dark ? .black.opacity(0.10) : .white.opacity(0.38))
-    }
-
-    private func navLabel(_ key: String, icon: String) -> some View {
-        Label(language.text(key), systemImage: icon)
-            .font(.system(size: 12, weight: .medium))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(9)
-            .contentShape(Rectangle())
     }
 
     private func filterButton(_ name: String, color: Color?, value: AnalyticsFilter) -> some View {
@@ -329,6 +313,44 @@ struct AnalyticsView: View {
                         }
                     }
                 }
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        if let plotFrame = proxy.plotFrame {
+                            let plot = geometry[plotFrame]
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onContinuousHover { phase in
+                                    switch phase {
+                                    case .active(let location):
+                                        guard plot.contains(location),
+                                              let value: Double = proxy.value(atX: location.x - plot.minX) else {
+                                            hoveredBucket = nil
+                                            return
+                                        }
+                                        let index = Int(value.rounded())
+                                        hoveredBucket = report.buckets.indices.contains(index) ? index : nil
+                                    case .ended: hoveredBucket = nil
+                                    }
+                                }
+                            if let index = hoveredBucket, report.buckets.indices.contains(index),
+                               let position = proxy.position(forX: Double(index)) {
+                                let bucket = report.buckets[index]
+                                let duration = bucket.durations.values.reduce(0, +)
+                                VStack(spacing: 3) {
+                                    Text(bucketLabel(bucket.interval.start))
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                    Text(language.duration(duration))
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                }
+                                .padding(8)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                .position(x: min(max(plot.minX + position, 55), geometry.size.width - 55),
+                                          y: plot.minY + 22)
+                                .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                }
                 .frame(height: 148)
                 .accessibilityLabel(language.text("analytics.focusTime"))
             }
@@ -401,6 +423,7 @@ struct AnalyticsView: View {
     }
 
     private func reload(force: Bool = false) {
+        hoveredBucket = nil
         let interval = AnalyticsService.sourceInterval(for: period, anchor: anchor, calendar: calendar)
         do {
             let coversInterval = loadedInterval.map { $0.start <= interval.start && $0.end >= interval.end } ?? false

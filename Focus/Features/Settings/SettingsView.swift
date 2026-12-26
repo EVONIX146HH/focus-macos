@@ -16,22 +16,30 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            general
-                .tabItem { Label(language.text("settings.general"), systemImage: "gearshape") }
-                .tag(SettingsTab.general)
-            timer
-                .tabItem { Label(language.text("settings.timer"), systemImage: "timer") }
-                .tag(SettingsTab.timer)
-            notificationSettings
-                .tabItem { Label(language.text("settings.notifications"), systemImage: "bell") }
-                .tag(SettingsTab.notifications)
-            shortcuts
-                .tabItem { Label(language.text("settings.shortcuts"), systemImage: "keyboard") }
-                .tag(SettingsTab.shortcuts)
+        VStack(spacing: 0) {
+            Picker(language.text("settings.title"), selection: $tab) {
+                Text(language.text("settings.general")).tag(SettingsTab.general)
+                Text(language.text("settings.timer")).tag(SettingsTab.timer)
+                Text(language.text("settings.notifications")).tag(SettingsTab.notifications)
+                Text(language.text("settings.shortcuts")).tag(SettingsTab.shortcuts)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            Group {
+                switch tab {
+                case .general: general
+                case .timer: timer
+                case .notifications: notificationSettings
+                case .shortcuts: shortcuts
+                }
+            }
+            .frame(maxWidth: 660, maxHeight: .infinity)
         }
-        .padding(12)
-        .frame(minWidth: 570, minHeight: 425)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDisappear { hotKeys.resumeAfterRecording() }
         .onAppear(perform: refreshSystemSettings)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshSystemSettings()
@@ -121,7 +129,7 @@ struct SettingsView: View {
     ) -> some View {
         LabeledContent(language.text(title)) {
             HStack(spacing: 8) {
-                TextField(language.text(title), value: binding, format: .number)
+                TextField("", value: binding, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
@@ -129,10 +137,14 @@ struct SettingsView: View {
                     .accessibilityLabel(language.text(title))
                 if let unit {
                     Text(language.text(unit)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize()
                 }
-                Stepper(language.text(title), value: binding, in: range)
+                Stepper(value: binding, in: range) { EmptyView() }
                     .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel(language.text(title))
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 

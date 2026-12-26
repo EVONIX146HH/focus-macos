@@ -25,8 +25,7 @@ final class LoginItemService {
         switch SMAppService.mainApp.status {
         case .enabled: state = .enabled
         case .requiresApproval: state = .requiresApproval
-        case .notRegistered: state = .disabled
-        case .notFound: state = .unavailable
+        case .notRegistered, .notFound: state = .disabled
         @unknown default: state = .unavailable
         }
     }

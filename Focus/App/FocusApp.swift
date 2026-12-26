@@ -18,9 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var timerController: TimerController?
     private var menuBarController: MenuBarController?
     private var mainWindowController: MainWindowController?
-    private var historyWindowController: HistoryWindowController?
-    private var analyticsWindowController: AnalyticsWindowController?
-    private var settingsWindowController: SettingsWindowController?
+    private var workspaceWindowController: WorkspaceWindowController?
     private var hotKeys: GlobalHotKeys?
     private let windowPresentation = WindowPresentation()
     private var benchmarkDatabaseURL: URL?
@@ -28,6 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--verify-system"), arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            Task {
+                await verifySystemIntegrations(reportURL: url, language: LanguageSettings(defaults: nil))
+                NSApplication.shared.terminate(nil)
+            }
+            return
+        }
         let benchmarkIdle = arguments.contains("--benchmark-idle")
         let benchmarkRunning = arguments.contains("--benchmark-running")
         let benchmarkPopover = arguments.contains("--benchmark-popover")
@@ -77,25 +83,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let preferences, let language else { return }
             notifications?.intervalFinished(phase, preferences: preferences.value.notifications, language: language)
         }
-        historyWindowController = HistoryWindowController(
-            timer: timerController, language: language, windowPresentation: windowPresentation
-        )
-        let openHistory: () -> Void = { [weak self] in self?.historyWindowController?.show() }
+        let openHistory: () -> Void = { [weak self] in self?.workspaceWindowController?.showHistory() }
         let openTimer: () -> Void = { [weak self] in self?.mainWindowController?.show() }
-        let openAnalytics: () -> Void = { [weak self] in self?.analyticsWindowController?.show() }
-        let openSettings: () -> Void = { [weak self] in self?.settingsWindowController?.show() }
+        let openAnalytics: () -> Void = { [weak self] in self?.workspaceWindowController?.showAnalytics() }
+        let openSettings: () -> Void = { [weak self] in self?.workspaceWindowController?.showSettings() }
 
         mainWindowController = MainWindowController(
             timer: timerController, language: language, windowPresentation: windowPresentation,
             openHistory: openHistory, openAnalytics: openAnalytics, openSettings: openSettings
         )
-        analyticsWindowController = AnalyticsWindowController(
-            timer: timerController, language: language, windowPresentation: windowPresentation,
-            openTimer: openTimer, openHistory: openHistory
-        )
-        settingsWindowController = SettingsWindowController(
-            preferences: preferences, language: language, notifications: notifications,
-            loginItem: loginItem, hotKeys: hotKeys, windowPresentation: windowPresentation
+        workspaceWindowController = WorkspaceWindowController(
+            timer: timerController, language: language, preferences: preferences, notifications: notifications,
+            loginItem: loginItem, hotKeys: hotKeys, windowPresentation: windowPresentation, openTimer: openTimer
         )
         menuBarController = MenuBarController(
             timer: timerController, language: language,
@@ -111,8 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .openMenu:
                 NSApplication.shared.activate()
                 self.menuBarController?.showPopover()
-            case .analytics: self.analyticsWindowController?.show()
-            case .settings: self.settingsWindowController?.show()
+            case .analytics: self.workspaceWindowController?.showAnalytics()
+            case .settings: self.workspaceWindowController?.showSettings()
             }
         }
         hotKeys.configure(preferences.value.shortcuts)
@@ -129,14 +128,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if benchmarkAnalytics || arguments.contains("--show-analytics") {
-            DispatchQueue.main.async { [weak self] in self?.analyticsWindowController?.show() }
+            DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showAnalytics() }
             if benchmarkCloseAnalytics {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                    self?.analyticsWindowController?.close()
+                    self?.workspaceWindowController?.close()
                 }
             }
         } else if benchmarkSettings || arguments.contains("--show-settings") {
-            DispatchQueue.main.async { [weak self] in self?.settingsWindowController?.show() }
+            DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
         } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
         }
@@ -200,14 +199,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showTimer() { mainWindowController?.show() }
-    @objc private func showAnalytics() { analyticsWindowController?.show() }
-    @objc private func showHistory() { historyWindowController?.show() }
-    @objc private func showSettings() { settingsWindowController?.show() }
+    @objc private func showAnalytics() { workspaceWindowController?.showAnalytics() }
+    @objc private func showHistory() { workspaceWindowController?.showHistory() }
+    @objc private func showSettings() { workspaceWindowController?.showSettings() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !isBenchmark else { return false }
         if windowPresentation.hasWindows && flag { return true }
-        analyticsWindowController?.show()
+        workspaceWindowController?.showAnalytics()
         return false
     }
 
