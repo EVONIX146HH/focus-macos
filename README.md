@@ -12,19 +12,19 @@ Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel 
 
 <p align="center">
   <img src="docs/screenshots/timer-solar.png" alt="Luma focus timer in the Solar dark theme" width="510" />
-  <img src="docs/screenshots/menu-bar-break.png" alt="Compact menu-bar popover during a short break in the Prism theme" width="286" />
+  <img src="docs/screenshots/menu-bar-solar.png" alt="Compact menu-bar focus timer in the Solar dark theme" width="286" />
 </p>
 <p align="center"><sub>Full focus timer and compact menu-bar popover</sub></p>
 
 ### Analytics
 
-<img src="docs/screenshots/analytics-prism-light.png" alt="Weekly focus analytics in the Prism light theme, showing project breakdown and annual activity heatmap" width="950" />
+<img src="docs/screenshots/analytics-solar.png" alt="Weekly focus analytics in the Solar dark theme, showing project breakdown and annual activity heatmap" width="950" />
 
-### Settings and themes
+### Theme switching
 
 <img src="docs/screenshots/settings-solar.png" alt="Luma settings showing Solar, Prism and Beam themes plus appearance and launch-at-login preferences" width="950" />
 
-Screenshots show Luma 0.7.4 with demonstration projects and sample session history.
+All screenshots show Luma 0.7.4 in Solar Dark with demonstration projects and sample session history. Solar, Prism and Beam are available in Settings with System, Light or Dark appearance.
 
 ## Features
 
