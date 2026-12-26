@@ -13,11 +13,11 @@
 "timer.skip" = "Следующий интервал";
 "timer.cycle" = "%d из %d";
 "timer.cycle.accessibility" = "Завершено %d из %d рабочих сессий";
-"window.open" = "Открыть Focus";
+"window.open" = "Открыть Luma";
 "language.title" = "Язык";
 "language.system" = "Системный";
-"app.quit" = "Выйти из Focus";
-"menu.accessibility" = "Таймер Focus";
+"app.quit" = "Выйти из Luma";
+"menu.accessibility" = "Таймер Luma";
 "project.none" = "Без проекта";
 "project.choose" = "Выбрать проект";
 "project.locked" = "Проект закреплён за текущей рабочей сессией";
@@ -53,7 +53,7 @@
 "storage.pending" = "Данные сессии не сохранены. Повторите сохранение.";
 "storage.error" = "Не удалось обратиться к локальному хранилищу.";
 "storage.retry" = "Повторить";
-"storage.launch.error" = "Не удалось открыть локальную базу Focus.";
+"storage.launch.error" = "Не удалось открыть локальную базу Luma.";
 "timer.window" = "Таймер";
 "analytics.title" = "Аналитика";
 "analytics.period" = "Период";
@@ -79,7 +79,7 @@
 "analytics.heatmap.accessibility" = "Годовая карта активности";
 "analytics.axisHours" = "%g ч";
 "analytics.axisMinutes" = "%d м";
-"menu.about" = "О Focus";
+"menu.about" = "О Luma";
 "menu.edit" = "Правка";
 "menu.cut" = "Вырезать";
 "menu.copy" = "Копировать";
@@ -96,11 +96,11 @@
 "settings.appearance" = "Внешний вид";
 "settings.menuBar" = "Таймер в строке меню";
 "settings.menuBar.on" = "Всегда виден";
-"settings.menuBar.detail" = "Focus запускается в строке меню и продолжает работать при закрытых окнах.";
+"settings.menuBar.detail" = "Luma запускается в строке меню и продолжает работать при закрытых окнах.";
 "settings.dock.detail" = "Иконка в Dock появляется, когда открыто полноразмерное окно приложения.";
 "settings.startup" = "Запуск";
 "settings.login.toggle" = "Запускать при входе";
-"settings.login.detail" = "Focus тихо запускается в строке меню при входе в систему.";
+"settings.login.detail" = "Luma тихо запускается в строке меню при входе в систему.";
 "settings.login.enabled" = "Включён";
 "settings.login.disabled" = "Выключен";
 "settings.login.approval" = "Требуется разрешение системы";
@@ -122,7 +122,7 @@
 "settings.notification.notDetermined" = "Разрешение не запрошено";
 "settings.notification.authorized" = "Разрешены";
 "settings.notification.denied" = "Запрещены";
-"settings.notification.denied.detail" = "Разрешите Focus в Системных настройках → Уведомления.";
+"settings.notification.denied.detail" = "Разрешите Luma в Системных настройках → Уведомления.";
 "settings.notification.error" = "Не удалось отправить уведомление.";
 "settings.notification.request" = "Запросить разрешение";
 "settings.notification.test" = "Отправить тестовое уведомление";
@@ -130,7 +130,7 @@
 "notification.focus.body" = "Время отдохнуть.";
 "notification.break.title" = "Перерыв завершён";
 "notification.break.body" = "Готовы к следующей рабочей сессии?";
-"notification.test.title" = "Уведомление Focus";
+"notification.test.title" = "Уведомление Luma";
 "notification.test.body" = "Уведомления работают.";
 "settings.shortcut.toggle" = "Запуск / пауза";
 "settings.shortcut.reset" = "Сбросить таймер";
@@ -143,5 +143,5 @@
 "settings.shortcut.clear" = "Удалить сочетание";
 "settings.shortcut.detail" = "Нажмите на поле и введите сочетание с Command, Option или Control. Escape отменяет запись.";
 "settings.shortcut.invalid" = "Используйте сочетание с Command, Option или Control.";
-"settings.shortcut.duplicate" = "Это сочетание уже назначено в Focus.";
+"settings.shortcut.duplicate" = "Это сочетание уже назначено в Luma.";
 "settings.shortcut.unavailable" = "Сочетание недоступно или используется другим приложением.";

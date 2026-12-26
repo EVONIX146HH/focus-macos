@@ -208,11 +208,11 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Focus;
+				INFOPLIST_KEY_CFBundleDisplayName = Luma;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_FILE = Focus/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				MARKETING_VERSION = 0.6.0;
+				MARKETING_VERSION = 0.6.1;
 				CURRENT_PROJECT_VERSION = 5;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -226,11 +226,11 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Focus;
+				INFOPLIST_KEY_CFBundleDisplayName = Luma;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_FILE = Focus/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				MARKETING_VERSION = 0.6.0;
+				MARKETING_VERSION = 0.6.1;
 				CURRENT_PROJECT_VERSION = 5;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";

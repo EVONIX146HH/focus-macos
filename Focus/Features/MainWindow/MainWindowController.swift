@@ -43,7 +43,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Focus"
+        window.title = "Luma"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.contentViewController = hosting

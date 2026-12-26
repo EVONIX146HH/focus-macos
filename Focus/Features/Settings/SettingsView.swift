@@ -209,7 +209,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.orange)
                                     .help(language.text("settings.shortcut.unavailable"))
                             }
-                            ShortcutRecorder(
+                            let recorder = ShortcutRecorder(
                                 shortcut: preferences.value.shortcuts[action],
                                 language: language,
                                 onBegin: {
@@ -223,18 +223,21 @@ struct SettingsView: View {
                                 },
                                 onInvalid: { shortcutError = .invalid }
                             )
-                            .frame(width: 132, height: 25)
+                            recorder.frame(width: recorder.preferredWidth, height: 28)
                             Button {
                                 let result = hotKeys.assign(nil, to: action, preferences: preferences)
                                 shortcutError = result == .success ? nil : result
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
+                                    .frame(width: 24, height: 28)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(language.text("settings.shortcut.clear"))
                             .disabled(preferences.value.shortcuts[action] == nil)
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 Text(language.text("settings.shortcut.detail"))

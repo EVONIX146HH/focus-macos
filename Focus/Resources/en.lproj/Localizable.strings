@@ -13,11 +13,11 @@
 "timer.skip" = "Next interval";
 "timer.cycle" = "%d of %d";
 "timer.cycle.accessibility" = "%d of %d focus sessions completed";
-"window.open" = "Open Focus";
+"window.open" = "Open Luma";
 "language.title" = "Language";
 "language.system" = "System";
-"app.quit" = "Quit Focus";
-"menu.accessibility" = "Focus timer";
+"app.quit" = "Quit Luma";
+"menu.accessibility" = "Luma timer";
 "project.none" = "No project";
 "project.choose" = "Choose project";
 "project.locked" = "The project is locked for the current focus session";
@@ -53,7 +53,7 @@
 "storage.pending" = "Session data is not saved. Retry before continuing.";
 "storage.error" = "Could not access local storage.";
 "storage.retry" = "Retry";
-"storage.launch.error" = "Focus could not open its local database.";
+"storage.launch.error" = "Luma could not open its local database.";
 "timer.window" = "Timer";
 "analytics.title" = "Analytics";
 "analytics.period" = "Period";
@@ -79,7 +79,7 @@
 "analytics.heatmap.accessibility" = "Annual activity heatmap";
 "analytics.axisHours" = "%g h";
 "analytics.axisMinutes" = "%d m";
-"menu.about" = "About Focus";
+"menu.about" = "About Luma";
 "menu.edit" = "Edit";
 "menu.cut" = "Cut";
 "menu.copy" = "Copy";
@@ -96,11 +96,11 @@
 "settings.appearance" = "Appearance";
 "settings.menuBar" = "Menu bar timer";
 "settings.menuBar.on" = "Always visible";
-"settings.menuBar.detail" = "Focus starts in the menu bar and keeps running when you close its windows.";
+"settings.menuBar.detail" = "Luma starts in the menu bar and keeps running when you close its windows.";
 "settings.dock.detail" = "The Dock icon appears while a full application window is open.";
 "settings.startup" = "Startup";
 "settings.login.toggle" = "Launch at login";
-"settings.login.detail" = "Start Focus quietly in the menu bar when you sign in to your Mac.";
+"settings.login.detail" = "Start Luma quietly in the menu bar when you sign in to your Mac.";
 "settings.login.enabled" = "Enabled";
 "settings.login.disabled" = "Disabled";
 "settings.login.approval" = "System approval required";
@@ -122,7 +122,7 @@
 "settings.notification.notDetermined" = "Permission not requested";
 "settings.notification.authorized" = "Allowed";
 "settings.notification.denied" = "Denied";
-"settings.notification.denied.detail" = "Allow Focus in System Settings → Notifications.";
+"settings.notification.denied.detail" = "Allow Luma in System Settings → Notifications.";
 "settings.notification.error" = "Could not deliver the notification.";
 "settings.notification.request" = "Request permission";
 "settings.notification.test" = "Send test notification";
@@ -130,7 +130,7 @@
 "notification.focus.body" = "Time for a break.";
 "notification.break.title" = "Break complete";
 "notification.break.body" = "Ready for another focus session?";
-"notification.test.title" = "Focus notification";
+"notification.test.title" = "Luma notification";
 "notification.test.body" = "Notifications are working.";
 "settings.shortcut.toggle" = "Start / Pause";
 "settings.shortcut.reset" = "Reset timer";
@@ -143,5 +143,5 @@
 "settings.shortcut.clear" = "Clear shortcut";
 "settings.shortcut.detail" = "Click a shortcut field and press a key combination with Command, Option or Control. Press Escape to cancel.";
 "settings.shortcut.invalid" = "Use a key combination with Command, Option or Control.";
-"settings.shortcut.duplicate" = "This shortcut is already assigned in Focus.";
+"settings.shortcut.duplicate" = "This shortcut is already assigned in Luma.";
 "settings.shortcut.unavailable" = "This shortcut is unavailable or is in use by another application.";

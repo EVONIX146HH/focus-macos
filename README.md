@@ -1,6 +1,6 @@
-# Focus
+# Luma
 
-A lightweight native Pomodoro timer for macOS. Focus is built with Swift, AppKit and SwiftUI, with an emphasis on a small footprint and a calm, minimal interface.
+A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built with Swift, AppKit and SwiftUI, with an emphasis on a small footprint and a calm, minimal interface.
 
 ## Features
 
@@ -21,7 +21,7 @@ A lightweight native Pomodoro timer for macOS. Focus is built with Swift, AppKit
 
 Requires macOS 26+ and Xcode 26+.
 
-Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Focus starts quietly in the menu bar. Click the countdown for timer controls and the gear for Settings. The Dock icon appears only while a full application window is open.
+Open `Focus.xcodeproj`, select the **Focus** scheme, then click Run. Luma starts quietly in the menu bar. Click the countdown for timer controls and the gear for Settings. The Dock icon appears only while a full application window is open.
 
 Build and test from a terminal:
 
@@ -36,9 +36,9 @@ The history button (clock with circular arrow) opens the saved focus-session lis
 
 Open **Analytics** (bar chart icon) from either the timer window or the menu-bar popover. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
-On a second launch of the already-running application from Finder or Spotlight, Focus opens Analytics. Closing the last full window returns to menu-bar-only mode.
+On a second launch of the already-running application from Finder or Spotlight, Luma opens Analytics. Closing the last full window returns to menu-bar-only mode.
 
-Run the built application without Xcode. You can copy `Focus.app` to your Applications folder and launch it from Finder or Spotlight:
+Run the built application without Xcode. You can copy the built `Focus.app` to your Applications folder as `Luma.app` and launch it from Finder or Spotlight:
 
 ```sh
 open DerivedData/Build/Products/Release/Focus.app
@@ -51,14 +51,14 @@ Click the gear in the menu-bar popover or timer window. The application menu als
 - **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
 - **Notifications:** enable completion notifications, choose focus/break completion and sound, and send a test notification. The app asks for system permission only when explicitly enabled. Skipped and reset intervals do not generate completion notifications.
 - **Shortcuts:** record a combination for Start/Pause, Reset, Skip, the menu-bar timer, Analytics or Settings. Shortcuts are initially unassigned. Duplicate or unavailable combinations are rejected. System-wide hot keys use Carbon registration without an accessibility event tap.
-- **General:** select a language and turn on launch at login. Focus starts quietly in the menu bar. The login item uses SMAppService and may require approval in System Settings → Login Items.
+- **General:** select a language and turn on launch at login. Luma starts quietly in the menu bar. The login item uses SMAppService and may require approval in System Settings → Login Items.
 
 ### System integration smoke check
 
-Quit Focus normally, then run the installed application with `--verify-system /tmp/focus-integration-report.txt`:
+Quit Luma normally, then run the installed application with `--verify-system /tmp/focus-integration-report.txt`:
 
 ```sh
-open -n ~/Applications/Focus.app --args --verify-system /tmp/focus-integration-report.txt
+open -n ~/Applications/Luma.app --args --verify-system /tmp/focus-integration-report.txt
 ```
 
 This explicit diagnostic temporarily registers a shortcut, checks its Carbon callback and tests registering and removing the login item if it was initially off. It requests notification permission if needed and sends one test notification if authorized. It does not open the personal session database. The report records whether macOS registered the login item and delivered the notification. A physical shortcut press and an actual logout/login still require an interactive test.
@@ -184,3 +184,7 @@ Release on the same Mac, with the same seven-second warm-up and five two-second 
 | Active countdown, analytics closed | 1.2–1.4% (1.3% average) | 38–40 MB | Accessory |
 
 Release bundle size: approximately 5.4 MB. On the installed build, Carbon registration succeeded and the event handler returned two callbacks for two distinct presses, ignoring a repeated press. The native notification was delivered after authorization. SMAppService registered the login item as enabled and removed it again, restoring the original disabled state. A physical global key press and a full logout/login were not exercised in this check.
+
+### 0.6.1
+
+Luma is the new display name. The existing bundle identifier, Xcode target, and local SQLite data directory are retained. The localized shortcut recorder sizes itself for both recording states and the clear button occupies a separate fixed-width hit target.

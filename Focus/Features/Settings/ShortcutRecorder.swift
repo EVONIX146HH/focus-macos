@@ -9,10 +9,21 @@ struct ShortcutRecorder: NSViewRepresentable {
     let onRecord: (KeyShortcut) -> Void
     let onInvalid: () -> Void
 
+    /// Reserve room for both localized button states and the assigned chord.
+    var preferredWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .regular))
+        let titles = [language.text("settings.shortcut.record"), language.text("settings.shortcut.press"), shortcut?.display ?? ""]
+        let width = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return max(144, min(240, ceil(width) + 32))
+    }
+
     func makeNSView(context: Context) -> RecordingButton {
         let button = RecordingButton()
         button.bezelStyle = .rounded
         button.controlSize = .regular
+        button.cell?.lineBreakMode = .byTruncatingTail
+        button.cell?.wraps = false
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.target = button
         button.action = #selector(RecordingButton.beginRecording)
         return button

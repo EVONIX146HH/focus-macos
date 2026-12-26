@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func configureMainMenu(language: LanguageSettings) {
         let menu = NSMenu()
-        let appMenu = NSMenu(title: "Focus")
+        let appMenu = NSMenu(title: "Luma")
         appMenu.addItem(withTitle: language.text("menu.about"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         let settingsItem = appMenu.addItem(withTitle: language.text("settings.title") + "…", action: #selector(showSettings), keyEquivalent: ",")

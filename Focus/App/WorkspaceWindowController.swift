@@ -116,7 +116,7 @@ final class WorkspaceWindowController: NSObject, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 950, height: 690),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "Focus"
+        window.title = "Luma"
         window.contentViewController = hosting
         window.setContentSize(NSSize(width: 950, height: 690))
         window.contentMinSize = NSSize(width: 820, height: 565)
