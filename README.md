@@ -1,10 +1,14 @@
-# Luma
+<p align="center">
+  <img src="docs/logo.png" alt="Luma Solar app logo" width="144" />
+</p>
+
+<h1 align="center">Luma</h1>
 
 A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built with Swift, AppKit and SwiftUI, with an emphasis on a small footprint and a calm, minimal interface.
 
 ## Download
 
-[Download the latest Luma for macOS](https://github.com/EVONIX146HH/focus-macos/releases/latest).
+[Download the latest Luma for macOS](https://github.com/ch3rusha/luma-macos/releases/latest).
 
 Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel Macs. Open the downloaded DMG, drag Luma.app into Applications, and launch it. The ZIP is an alternative containing the same app. Release builds use ad-hoc signing and have not been notarized by Apple. macOS may require approval for this particular app on first launch ([Apple's guidance](https://support.apple.com/en-us/102445)).
 
