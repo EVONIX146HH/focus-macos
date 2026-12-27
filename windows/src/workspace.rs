@@ -406,6 +406,7 @@ unsafe fn create_window(page: Page) -> io::Result<HWND> {
             DestroyWindow(window);
             return Err(io::Error::last_os_error());
         }
+        ui::prepare_button(buttons[index]);
     }
     NAV.with(|nav| nav.set(buttons));
     Ok(window)
@@ -429,15 +430,9 @@ pub fn show(page: Page) -> io::Result<()> {
             ShowWindow(window, SW_RESTORE);
         }
         let previous = page_for(window);
-        if fresh || previous != page || child_for(window).is_null() {
-            let old = if timer {
-                TIMER_CHILD.with(|child| child.replace(null_mut()))
-            } else {
-                CHILD.with(|child| child.replace(null_mut()))
-            };
-            if !old.is_null() {
-                DestroyWindow(old);
-            }
+        let changed = fresh || previous != page || child_for(window).is_null();
+        if changed {
+            let old = child_for(window);
             if !timer {
                 PAGE.with(|current| current.set(page));
             }
@@ -454,7 +449,11 @@ pub fn show(page: Page) -> io::Result<()> {
             let child = match created {
                 Ok(child) => child,
                 Err(error) => {
-                    DestroyWindow(window);
+                    if old.is_null() {
+                        DestroyWindow(window);
+                    } else if !timer {
+                        PAGE.with(|current| current.set(previous));
+                    }
                     return Err(error);
                 }
             };
@@ -463,9 +462,28 @@ pub fn show(page: Page) -> io::Result<()> {
             } else {
                 CHILD.with(|current| current.set(child));
             }
-            ShowWindow(child, SW_SHOW);
+            SetWindowPos(
+                child,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            if !old.is_null() {
+                RedrawWindow(
+                    child,
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE,
+                );
+                DestroyWindow(old);
+            }
         }
-        layout(window);
+        if fresh {
+            layout(window);
+        }
         caption(window);
         if !timer {
             SetWindowTextW(
@@ -479,6 +497,14 @@ pub fn show(page: Page) -> io::Result<()> {
         crate::window::refresh();
         crate::crystal::refresh(tray::analytics_revision());
         crate::history::refresh(tray::history_revision());
+        if changed {
+            RedrawWindow(
+                window,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE,
+            );
+        }
         Ok(())
     }
 }
@@ -519,6 +545,7 @@ pub(crate) fn verify() -> io::Result<()> {
     show(Page::Timer)?;
     let timer = handle();
     let timer_child = child_for(timer);
+    crate::projects::verify_editor(timer)?;
     tray::perform(Action::Toggle);
     crate::window::refresh();
     show(Page::Analytics)?;
@@ -668,7 +695,12 @@ unsafe fn draw_navigation(draw: &DRAWITEMSTRUCT) {
         palette.background
     };
     let dpi = scale(auxiliary());
-    ui::rounded_box(draw.hDC, bounds, fill, fill, 14 * dpi / 96);
+    let border = if draw.itemState & ODS_FOCUS != 0 {
+        palette.ink
+    } else {
+        fill
+    };
+    ui::rounded_box(draw.hDC, bounds, fill, border, 14 * dpi / 96);
     let navigation_font = CreateFontW(
         -13 * dpi / 96,
         0,
@@ -704,9 +736,6 @@ unsafe fn draw_navigation(draw: &DRAWITEMSTRUCT) {
     );
     SelectObject(draw.hDC, font);
     DeleteObject(navigation_font);
-    if draw.itemState & ODS_FOCUS != 0 {
-        DrawFocusRect(draw.hDC, &bounds);
-    }
 }
 
 fn select(page: Page) {
@@ -754,7 +783,9 @@ unsafe extern "system" fn window_proc(
         }
         WM_ERASEBKGND => 1,
         WM_DRAWITEM => {
-            draw_navigation(&*(lparam as *const DRAWITEMSTRUCT));
+            ui::buffered_button(&*(lparam as *const DRAWITEMSTRUCT), |draw| {
+                draw_navigation(draw)
+            });
             1
         }
         WM_COMMAND if (NAV_ID..NAV_ID + 4).contains(&(wparam & 0xffff)) => {

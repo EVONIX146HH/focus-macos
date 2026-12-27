@@ -213,7 +213,7 @@ unsafe fn child(
         exstyle,
         wide(class).as_ptr(),
         wide(title).as_ptr(),
-        WS_CHILD | WS_VISIBLE | style,
+        WS_CHILD | style,
         x,
         y,
         w,
@@ -232,7 +232,10 @@ unsafe fn child(
         state.children.push(control);
         state.font
     });
-    SendMessageW(control, WM_SETFONT, font as WPARAM, 1);
+    SendMessageW(control, WM_SETFONT, font as WPARAM, 0);
+    if class == "BUTTON" {
+        ui::prepare_button(control);
+    }
     Ok(control)
 }
 
@@ -558,6 +561,7 @@ unsafe fn rebuild() -> io::Result<()> {
     else {
         return Ok(());
     };
+    let redraw = ui::RedrawGuard::new(window);
     for child in children {
         DestroyWindow(child);
     }
@@ -630,7 +634,18 @@ unsafe fn rebuild() -> io::Result<()> {
         NOTICE,
         [22, 430, 636, 25],
     )?;
-    InvalidateRect(window, null(), 1);
+    let children = SETTINGS.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .map(|state| state.children.clone())
+            .unwrap_or_default()
+    });
+    for control in children {
+        ShowWindow(control, SW_SHOWNA);
+    }
+    InvalidateRect(window, null(), 0);
+    drop(redraw);
     if recording.is_some() {
         SetFocus(window);
     }
@@ -661,8 +676,32 @@ unsafe fn number(window: HWND, id: usize) -> Option<u32> {
 
 pub(crate) fn verify_interval_controls(window: HWND) -> io::Result<()> {
     unsafe {
-        command(window, TAB + 1);
-        rebuild()?;
+        for tab in [0, 2, 3, 1] {
+            command(window, TAB + tab);
+            rebuild()?;
+            let controls = SETTINGS.with(|state| {
+                state
+                    .borrow()
+                    .as_ref()
+                    .map(|state| state.children.clone())
+                    .unwrap_or_default()
+            });
+            if controls.is_empty()
+                || controls
+                    .iter()
+                    .any(|control| IsWindowVisible(*control) == 0)
+            {
+                return Err(io::Error::other(
+                    "A settings tab rebuilt with hidden controls",
+                ));
+            }
+            RedrawWindow(
+                window,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
+        }
         for (index, maximum) in [180, 180, 180, 20].into_iter().enumerate() {
             let field = INTERVAL + index;
             let edit = GetDlgItem(window, field as i32);
@@ -987,7 +1026,13 @@ unsafe fn draw_button(draw: &DRAWITEMSTRUCT) -> bool {
     } else {
         palette.sidebar
     };
-    let border = if selected { accent } else { palette.border };
+    let border = if draw.itemState & ODS_FOCUS != 0 {
+        palette.ink
+    } else if selected {
+        accent
+    } else {
+        palette.border
+    };
     let resources = SETTINGS.with(|state| {
         state
             .borrow()
@@ -1046,25 +1091,14 @@ unsafe fn draw_button(draw: &DRAWITEMSTRUCT) -> bool {
         let center = (draw.rcItem.top + draw.rcItem.bottom) / 2;
         for (index, rgb) in [preview.focus, preview.rest].into_iter().enumerate() {
             let x = draw.rcItem.right - (10 + index as i32 * 11) * dpi / 96;
-            let swatch = CreateSolidBrush(colorref(rgb));
-            let previous = SelectObject(draw.hDC, swatch);
-            let pen = SelectObject(draw.hDC, GetStockObject(NULL_PEN));
-            Ellipse(
-                draw.hDC,
-                x - diameter / 2,
-                center - diameter / 2,
-                x + diameter / 2,
-                center + diameter / 2,
-            );
-            SelectObject(draw.hDC, pen);
-            SelectObject(draw.hDC, previous);
-            DeleteObject(swatch);
+            let bounds = RECT {
+                left: x - diameter / 2,
+                top: center - diameter / 2,
+                right: x - diameter / 2 + diameter,
+                bottom: center - diameter / 2 + diameter,
+            };
+            ui::rounded_box(draw.hDC, bounds, rgb, rgb, diameter);
         }
-    }
-    if draw.itemState & ODS_FOCUS != 0 {
-        let mut focus = draw.rcItem;
-        InflateRect(&mut focus, -3, -3);
-        DrawFocusRect(draw.hDC, &focus);
     }
     if !old_font.is_null() {
         SelectObject(draw.hDC, old_font);
@@ -1096,11 +1130,14 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_DRAWITEM => {
-            if draw_button(&*(lparam as *const DRAWITEMSTRUCT)) {
-                1
-            } else {
-                DefWindowProcW(window, message, wparam, lparam)
+            let draw = &*(lparam as *const DRAWITEMSTRUCT);
+            if draw.CtlType != ODT_BUTTON {
+                return DefWindowProcW(window, message, wparam, lparam);
             }
+            ui::buffered_button(draw, |buffer| {
+                draw_button(buffer);
+            });
+            1
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
             let palette = ui::palette();

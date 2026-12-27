@@ -44,6 +44,111 @@ pub fn colorref(rgb: u32) -> u32 {
     ((rgb & 255) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 255)
 }
 
+/// Keep the current frame on screen while a visible window rebuilds its children.
+pub struct RedrawGuard(windows_sys::Win32::Foundation::HWND);
+
+impl RedrawGuard {
+    pub unsafe fn new(window: windows_sys::Win32::Foundation::HWND) -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        if IsWindowVisible(window) != 0 {
+            SendMessageW(window, WM_SETREDRAW, 0, 0);
+            Self(window)
+        } else {
+            Self(std::ptr::null_mut())
+        }
+    }
+}
+
+impl Drop for RedrawGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
+        unsafe {
+            if !self.0.is_null() && IsWindow(self.0) != 0 {
+                SendMessageW(self.0, WM_SETREDRAW, 1, 0);
+                RedrawWindow(
+                    self.0,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE,
+                );
+            }
+        }
+    }
+}
+
+/// Owner-drawn buttons handle their complete themed background in one frame.
+pub unsafe fn prepare_button(window: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    SetWindowSubclass(window, Some(button_proc), 1, 0);
+}
+
+unsafe extern "system" fn button_proc(
+    window: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    id: usize,
+    _: usize,
+) -> isize {
+    use windows_sys::Win32::UI::{
+        Shell::{DefSubclassProc, RemoveWindowSubclass},
+        WindowsAndMessaging::*,
+    };
+    if message == WM_ERASEBKGND {
+        return 1;
+    }
+    if message == WM_NCDESTROY {
+        RemoveWindowSubclass(window, Some(button_proc), id);
+    }
+    DefSubclassProc(window, message, wparam, lparam)
+}
+
+pub unsafe fn buffered_button(
+    draw: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT,
+    paint: impl FnOnce(&windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT),
+) {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let width = draw.rcItem.right - draw.rcItem.left;
+    let height = draw.rcItem.bottom - draw.rcItem.top;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let target = CreateCompatibleDC(draw.hDC);
+    if target.is_null() {
+        paint(draw);
+        return;
+    }
+    let bitmap = CreateCompatibleBitmap(draw.hDC, width, height);
+    if bitmap.is_null() {
+        DeleteDC(target);
+        paint(draw);
+        return;
+    }
+    let previous = SelectObject(target, bitmap);
+    let mut buffer = *draw;
+    buffer.hDC = target;
+    buffer.rcItem.left = 0;
+    buffer.rcItem.top = 0;
+    buffer.rcItem.right = width;
+    buffer.rcItem.bottom = height;
+    // The paint callback always fills the entire control, including its corners.
+    paint(&buffer);
+    BitBlt(
+        draw.hDC,
+        draw.rcItem.left,
+        draw.rcItem.top,
+        width,
+        height,
+        target,
+        0,
+        0,
+        SRCCOPY,
+    );
+    SelectObject(target, previous);
+    DeleteObject(bitmap);
+    DeleteDC(target);
+}
+
 /// Paint a smooth, DPI-sized rounded surface into a native control's DC.
 pub unsafe fn rounded_box(
     dc: windows_sys::Win32::Graphics::Gdi::HDC,

@@ -7,13 +7,11 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use uuid::Uuid;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, GetStockObject, GetSysColorBrush,
-    MonitorFromPoint, SetBkColor, SetTextColor, COLOR_WINDOW, DEFAULT_GUI_FONT, HBRUSH, HDC,
-    MONITORINFO, MONITOR_DEFAULTTONEAREST,
-};
+use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Controls::EM_SETSEL;
+use windows_sys::Win32::UI::Controls::{
+    DRAWITEMSTRUCT, EM_SETSEL, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_ESCAPE, VK_RETURN};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -214,6 +212,7 @@ struct Editor {
     color: HWND,
     id: Option<Uuid>,
     background: HBRUSH,
+    font: HFONT,
 }
 
 thread_local! {
@@ -258,6 +257,9 @@ unsafe fn child(
         GetStockObject(DEFAULT_GUI_FONT) as WPARAM,
         1,
     );
+    if class == "BUTTON" {
+        ui::prepare_button(window);
+    }
     Ok(window)
 }
 
@@ -275,7 +277,7 @@ unsafe fn show_editor(owner: HWND, project: Option<Project>) -> io::Result<()> {
             lpfnWndProc: Some(editor_proc),
             hInstance: instance,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            hbrBackground: GetSysColorBrush(COLOR_WINDOW),
+            hbrBackground: null_mut(),
             lpszClassName: class_name.as_ptr(),
             ..zeroed()
         };
@@ -401,7 +403,7 @@ unsafe fn show_editor(owner: HWND, project: Option<Project>) -> io::Result<()> {
             window,
             "BUTTON",
             tr("Save"),
-            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
+            WS_TABSTOP | BS_OWNERDRAW as u32,
             0,
             [158, 136, 78, 28],
             SAVE,
@@ -410,7 +412,7 @@ unsafe fn show_editor(owner: HWND, project: Option<Project>) -> io::Result<()> {
             window,
             "BUTTON",
             tr("Cancel"),
-            WS_TABSTOP | BS_PUSHBUTTON as u32,
+            WS_TABSTOP | BS_OWNERDRAW as u32,
             0,
             [244, 136, 78, 28],
             CANCEL,
@@ -425,6 +427,27 @@ unsafe fn show_editor(owner: HWND, project: Option<Project>) -> io::Result<()> {
         }
     };
     let background = CreateSolidBrush(ui::colorref(ui::palette().surface));
+    let font = CreateFontW(
+        -14 * dpi / 96,
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET as u32,
+        OUT_DEFAULT_PRECIS as u32,
+        CLIP_DEFAULT_PRECIS as u32,
+        CLEARTYPE_QUALITY as u32,
+        DEFAULT_PITCH as u32,
+        wide("Segoe UI").as_ptr(),
+    );
+    if !font.is_null() {
+        for id in [3, 4, 5, 6, SAVE as i32, CANCEL as i32] {
+            SendMessageW(GetDlgItem(window, id), WM_SETFONT, font as WPARAM, 0);
+        }
+    }
     EDITOR.with(|editor| {
         *editor.borrow_mut() = Some(Editor {
             window,
@@ -432,6 +455,7 @@ unsafe fn show_editor(owner: HWND, project: Option<Project>) -> io::Result<()> {
             color,
             id: project.map(|project| project.id),
             background,
+            font,
         })
     });
     appearance_changed();
@@ -478,6 +502,36 @@ pub fn close() {
         unsafe {
             DestroyWindow(window);
         }
+    }
+}
+
+pub(crate) fn verify_editor(owner: HWND) -> io::Result<()> {
+    unsafe {
+        show_editor(owner, None)?;
+        let window = EDITOR
+            .with(|editor| editor.borrow().as_ref().map(|editor| editor.window))
+            .ok_or_else(|| io::Error::other("Project editor did not open"))?;
+        for id in [SAVE, CANCEL] {
+            let button = GetDlgItem(window, id as i32);
+            if button.is_null()
+                || IsWindowVisible(button) == 0
+                || GetWindowLongPtrW(button, GWL_STYLE) & BS_TYPEMASK as isize
+                    != BS_OWNERDRAW as isize
+            {
+                close();
+                return Err(io::Error::other(
+                    "Project editor action button is not themed",
+                ));
+            }
+        }
+        RedrawWindow(
+            window,
+            null(),
+            null_mut(),
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE,
+        );
+        close();
+        Ok(())
     }
 }
 
@@ -618,6 +672,60 @@ unsafe extern "system" fn editor_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        WM_DRAWITEM => {
+            let draw = &*(lparam as *const DRAWITEMSTRUCT);
+            if draw.CtlType != ODT_BUTTON {
+                return DefWindowProcW(window, message, wparam, lparam);
+            }
+            ui::buffered_button(draw, |draw| {
+                let palette = ui::palette();
+                let primary = draw.CtlID as usize == SAVE;
+                let pressed = draw.itemState & ODS_SELECTED != 0;
+                let fill = if pressed {
+                    palette.border
+                } else if primary {
+                    palette.focus
+                } else {
+                    palette.sidebar
+                };
+                let border = if draw.itemState & ODS_FOCUS != 0 {
+                    palette.ink
+                } else {
+                    fill
+                };
+                let background = CreateSolidBrush(ui::colorref(palette.surface));
+                FillRect(draw.hDC, &draw.rcItem, background);
+                DeleteObject(background);
+                ui::rounded_box(
+                    draw.hDC,
+                    draw.rcItem,
+                    fill,
+                    border,
+                    12 * GetDpiForWindow(window).max(96) as i32 / 96,
+                );
+                let font = SendMessageW(draw.hwndItem, WM_GETFONT, 0, 0) as HFONT;
+                let old = SelectObject(draw.hDC, font);
+                let mut bounds = draw.rcItem;
+                SetBkMode(draw.hDC, TRANSPARENT as i32);
+                SetTextColor(
+                    draw.hDC,
+                    ui::colorref(if primary && !pressed {
+                        palette.control_ink()
+                    } else {
+                        palette.ink
+                    }),
+                );
+                DrawTextW(
+                    draw.hDC,
+                    wide(tr(if primary { "Save" } else { "Cancel" })).as_ptr(),
+                    -1,
+                    &mut bounds,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                );
+                SelectObject(draw.hDC, old);
+            });
+            1
+        }
         WM_ERASEBKGND => {
             let brush =
                 EDITOR.with(|editor| editor.borrow().as_ref().map(|editor| editor.background));
@@ -655,6 +763,9 @@ unsafe extern "system" fn editor_proc(
             if let Some(editor) = editor {
                 if !editor.background.is_null() {
                     DeleteObject(editor.background);
+                }
+                if !editor.font.is_null() {
+                    DeleteObject(editor.font);
                 }
             }
             0

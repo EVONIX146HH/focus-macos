@@ -412,6 +412,9 @@ pub fn verify_release() -> StorageResult<()> {
     {
         return Err(io::Error::other("Timer and SQLite verification failed").into());
     }
+    let mut store = Store::memory()?;
+    seed_analytics_benchmark(&mut store)?;
+    let controller = Controller::new(store)?;
     crate::ui::apply(controller.preferences());
     APP.with(|app| {
         *app.borrow_mut() = Some(App {

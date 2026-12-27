@@ -12,6 +12,8 @@ use windows_sys::Win32::System::SystemServices::SS_CENTER;
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const MORE: usize = 1;
@@ -21,6 +23,7 @@ const PAGE_SIZE: usize = 100;
 struct HistoryWindow {
     window: HWND,
     list: HWND,
+    scrollbar: HWND,
     summary: HWND,
     empty: HWND,
     more: HWND,
@@ -37,6 +40,7 @@ struct HistoryWindow {
 thread_local! {
     static HISTORY: RefCell<Option<HistoryWindow>> = const { RefCell::new(None) };
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static SCROLL_DRAG: Cell<Option<i32>> = const { Cell::new(None) };
 }
 
 fn date_text(unix_seconds: f64) -> String {
@@ -86,6 +90,17 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
                 ..zeroed()
             };
             if RegisterClassW(&class) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let scrollbar_class = wide("LumaHistoryScrollbar");
+            let scrollbar = WNDCLASSW {
+                lpfnWndProc: Some(scrollbar_proc),
+                hInstance: instance,
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                lpszClassName: scrollbar_class.as_ptr(),
+                ..zeroed()
+            };
+            if RegisterClassW(&scrollbar) == 0 {
                 return Err(io::Error::last_os_error());
             }
             REGISTERED.with(|registered| registered.set(true));
@@ -142,6 +157,7 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
             wide(tr("Focus history")).as_ptr(),
             WS_CHILD
                 | WS_VISIBLE
+                | WS_CLIPSIBLINGS
                 | WS_TABSTOP
                 | LVS_REPORT
                 | LVS_NOCOLUMNHEADER
@@ -173,10 +189,30 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
             instance,
             null(),
         );
-        if summary.is_null() || empty.is_null() || list.is_null() || more.is_null() {
+        let scrollbar = CreateWindowExW(
+            0,
+            wide("LumaHistoryScrollbar").as_ptr(),
+            null(),
+            WS_CHILD | WS_CLIPSIBLINGS,
+            0,
+            0,
+            0,
+            0,
+            window,
+            null_mut(),
+            instance,
+            list.cast(),
+        );
+        if summary.is_null()
+            || empty.is_null()
+            || list.is_null()
+            || more.is_null()
+            || scrollbar.is_null()
+        {
             DestroyWindow(window);
             return Err(io::Error::last_os_error());
         }
+        ui::prepare_button(more);
         SendMessageW(
             list,
             LVM_SETEXTENDEDLISTVIEWSTYLE,
@@ -234,6 +270,7 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
             *history.borrow_mut() = Some(HistoryWindow {
                 window,
                 list,
+                scrollbar,
                 summary,
                 empty,
                 more,
@@ -247,10 +284,222 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
                 dpi: 0,
             })
         });
+        if SetWindowSubclass(list, Some(list_scroll_proc), 1, scrollbar as usize) == 0 {
+            DestroyWindow(window);
+            return Err(io::Error::last_os_error());
+        }
         update_metrics(window);
         layout(window);
         reload();
         Ok(window)
+    }
+}
+
+/// Keep the native list and its accessibility/keyboard scrolling, covering only
+/// its non-client scroll bar with a palette-aware draggable thumb.
+unsafe fn sync_scrollbar() {
+    let controls = HISTORY.with(|history| {
+        history
+            .borrow()
+            .as_ref()
+            .map(|state| (state.window, state.list, state.scrollbar))
+    });
+    let Some((parent, list, scrollbar)) = controls else {
+        return;
+    };
+    let count = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) as i32;
+    let page = (SendMessageW(list, LVM_GETCOUNTPERPAGE, 0, 0) as i32).max(1);
+    let mut outer: RECT = zeroed();
+    let mut client: RECT = zeroed();
+    GetWindowRect(list, &mut outer);
+    GetClientRect(list, &mut client);
+    let width = outer.right - outer.left - client.right;
+    if count <= page || width <= 0 || GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE as isize == 0
+    {
+        ShowWindow(scrollbar, SW_HIDE);
+        return;
+    }
+    let mut origin = windows_sys::Win32::Foundation::POINT {
+        x: outer.right - width,
+        y: outer.top,
+    };
+    ScreenToClient(parent, &mut origin);
+    SetWindowPos(
+        scrollbar,
+        HWND_TOP,
+        origin.x,
+        origin.y,
+        width,
+        outer.bottom - outer.top,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+    );
+    InvalidateRect(scrollbar, null(), 0);
+}
+
+struct ScrollThumb {
+    bounds: RECT,
+    track_top: i32,
+    travel: i32,
+    max_top: i32,
+}
+
+unsafe fn scroll_thumb(scrollbar: HWND, list: HWND) -> Option<ScrollThumb> {
+    let count = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) as i32;
+    let page = (SendMessageW(list, LVM_GETCOUNTPERPAGE, 0, 0) as i32).max(1);
+    let max_top = count - page;
+    let mut bounds: RECT = zeroed();
+    GetClientRect(scrollbar, &mut bounds);
+    let dpi = GetDpiForWindow(scrollbar).max(96) as i32;
+    let margin = (3 * dpi / 96).max(2);
+    let track = bounds.bottom - margin * 2;
+    if max_top <= 0 || track <= 0 {
+        return None;
+    }
+    let height = (track * page / count).max(24 * dpi / 96).min(track);
+    let travel = track - height;
+    let top = (SendMessageW(list, LVM_GETTOPINDEX, 0, 0) as i32).clamp(0, max_top);
+    let y = margin + (i64::from(travel) * i64::from(top) / i64::from(max_top)) as i32;
+    Some(ScrollThumb {
+        bounds: RECT {
+            left: margin,
+            top: y,
+            right: bounds.right - margin,
+            bottom: y + height,
+        },
+        track_top: margin,
+        travel,
+        max_top,
+    })
+}
+
+unsafe fn scroll_to(scrollbar: HWND, list: HWND, y: i32, offset: i32) {
+    let Some(thumb) = scroll_thumb(scrollbar, list) else {
+        return;
+    };
+    if thumb.travel <= 0 {
+        return;
+    }
+    let position = (y - offset - thumb.track_top).clamp(0, thumb.travel);
+    let target = ((i64::from(position) * i64::from(thumb.max_top) + i64::from(thumb.travel / 2))
+        / i64::from(thumb.travel)) as i32;
+    let top = SendMessageW(list, LVM_GETTOPINDEX, 0, 0) as i32;
+    let mut row = RECT {
+        left: LVIR_BOUNDS as i32,
+        ..zeroed()
+    };
+    if SendMessageW(
+        list,
+        LVM_GETITEMRECT,
+        top as WPARAM,
+        &mut row as *mut RECT as LPARAM,
+    ) != 0
+    {
+        let height = (row.bottom - row.top).max(1);
+        SendMessageW(
+            list,
+            LVM_SCROLL,
+            0,
+            (target - top).saturating_mul(height) as LPARAM,
+        );
+    }
+    InvalidateRect(scrollbar, null(), 0);
+}
+
+unsafe extern "system" fn list_scroll_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    reference: usize,
+) -> LRESULT {
+    if message == WM_NCDESTROY {
+        RemoveWindowSubclass(window, Some(list_scroll_proc), id);
+    }
+    let result = DefSubclassProc(window, message, wparam, lparam);
+    if matches!(
+        message,
+        WM_VSCROLL | WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | LVM_SCROLL | LVM_ENSUREVISIBLE
+    ) {
+        InvalidateRect(reference as HWND, null(), 0);
+    }
+    result
+}
+
+unsafe extern "system" fn scrollbar_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_NCCREATE {
+        let create = &*(lparam as *const CREATESTRUCTW);
+        SetWindowLongPtrW(window, GWLP_USERDATA, create.lpCreateParams as isize);
+        return DefWindowProcW(window, message, wparam, lparam);
+    }
+    let list = GetWindowLongPtrW(window, GWLP_USERDATA) as HWND;
+    match message {
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut paint: PAINTSTRUCT = zeroed();
+            let dc = BeginPaint(window, &mut paint);
+            let palette = ui::palette();
+            let mut bounds: RECT = zeroed();
+            GetClientRect(window, &mut bounds);
+            let background = CreateSolidBrush(colorref(palette.background));
+            FillRect(dc, &bounds, background);
+            DeleteObject(background);
+            if let Some(thumb) = scroll_thumb(window, list) {
+                let diameter = (thumb.bounds.right - thumb.bounds.left).max(1);
+                let track = RECT {
+                    left: thumb.bounds.left,
+                    top: thumb.track_top,
+                    right: thumb.bounds.right,
+                    bottom: bounds.bottom - thumb.track_top,
+                };
+                ui::rounded_box(dc, track, palette.surface, palette.surface, diameter);
+                let color = if SCROLL_DRAG.with(Cell::get).is_some() {
+                    palette.focus
+                } else {
+                    palette.muted
+                };
+                ui::rounded_box(dc, thumb.bounds, color, color, diameter);
+            }
+            EndPaint(window, &paint);
+            0
+        }
+        WM_LBUTTONDOWN => {
+            if let Some(thumb) = scroll_thumb(window, list) {
+                let y = (lparam >> 16) as i16 as i32;
+                let offset = if (thumb.bounds.top..thumb.bounds.bottom).contains(&y) {
+                    y - thumb.bounds.top
+                } else {
+                    (thumb.bounds.bottom - thumb.bounds.top) / 2
+                };
+                SCROLL_DRAG.with(|drag| drag.set(Some(offset)));
+                SetFocus(list);
+                SetCapture(window);
+                scroll_to(window, list, y, offset);
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            if let Some(offset) = SCROLL_DRAG.with(Cell::get) {
+                scroll_to(window, list, (lparam >> 16) as i16 as i32, offset);
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            ReleaseCapture();
+            0
+        }
+        WM_CAPTURECHANGED | WM_DESTROY => {
+            SCROLL_DRAG.with(|drag| drag.set(None));
+            InvalidateRect(window, null(), 0);
+            0
+        }
+        WM_MOUSEWHEEL => SendMessageW(list, message, wparam, lparam),
+        _ => DefWindowProcW(window, message, wparam, lparam),
     }
 }
 
@@ -385,6 +634,7 @@ unsafe fn layout(window: HWND) {
         );
     }
     InvalidateRect(window, null(), 1);
+    sync_scrollbar();
 }
 
 unsafe fn item(list: HWND, row: i32, column: i32, text: &str) {
@@ -496,6 +746,7 @@ fn reload() {
             InvalidateRect(GetParent(list), null(), 1);
             SetWindowTextW(more, wide(tr("Load more")).as_ptr());
             ShowWindow(more, if has_more { SW_SHOW } else { SW_HIDE });
+            sync_scrollbar();
         },
         Err(_) => unsafe {
             SetWindowTextW(summary, wide(tr("Focus history")).as_ptr());
@@ -505,6 +756,7 @@ fn reload() {
             InvalidateRect(GetParent(list), null(), 1);
             SetWindowTextW(more, wide(tr("Retry")).as_ptr());
             ShowWindow(more, SW_SHOW);
+            sync_scrollbar();
             HISTORY.with(|history| {
                 if let Some(history) = history.borrow_mut().as_mut() {
                     history.revision = None;
@@ -531,9 +783,9 @@ pub(crate) fn verify_populated() -> io::Result<()> {
         history
             .borrow()
             .as_ref()
-            .map(|state| (state.list, state.empty))
+            .map(|state| (state.list, state.empty, state.scrollbar))
     });
-    let Some((list, empty)) = active else {
+    let Some((list, empty, scrollbar)) = active else {
         return Err(io::Error::other("History window is missing"));
     };
     unsafe {
@@ -544,6 +796,21 @@ pub(crate) fn verify_populated() -> io::Result<()> {
         {
             return Err(io::Error::other(
                 "History list did not show the saved session with themed headings",
+            ));
+        }
+        if IsWindowVisible(scrollbar) == 0 {
+            return Err(io::Error::other("Themed history scroll bar is hidden"));
+        }
+        let thumb = scroll_thumb(scrollbar, list)
+            .ok_or_else(|| io::Error::other("History scroll thumb is missing"))?;
+        scroll_to(scrollbar, list, thumb.track_top + thumb.travel, 0);
+        if SendMessageW(list, LVM_GETTOPINDEX, 0, 0) <= 0 {
+            return Err(io::Error::other("Themed history scroll bar did not scroll"));
+        }
+        scroll_to(scrollbar, list, thumb.track_top, 0);
+        if SendMessageW(list, LVM_GETTOPINDEX, 0, 0) != 0 {
+            return Err(io::Error::other(
+                "Themed history scroll bar did not return to top",
             ));
         }
     }
@@ -711,6 +978,9 @@ unsafe extern "system" fn history_proc(
             let mut paint: PAINTSTRUCT = zeroed();
             let dc = BeginPaint(window, &mut paint);
             let palette = ui::palette();
+            let background = CreateSolidBrush(colorref(palette.background));
+            FillRect(dc, &paint.rcPaint, background);
+            DeleteObject(background);
             let state = HISTORY.with(|history| {
                 history
                     .borrow()
@@ -757,18 +1027,7 @@ unsafe extern "system" fn history_proc(
             EndPaint(window, &paint);
             0
         }
-        WM_ERASEBKGND => {
-            let brush =
-                HISTORY.with(|history| history.borrow().as_ref().map(|history| history.background));
-            if let Some(brush) = brush {
-                let mut bounds: RECT = zeroed();
-                GetClientRect(window, &mut bounds);
-                FillRect(wparam as HDC, &bounds, brush);
-                1
-            } else {
-                DefWindowProcW(window, message, wparam, lparam)
-            }
-        }
+        WM_ERASEBKGND => 1,
         WM_CTLCOLORSTATIC => {
             let brush =
                 HISTORY.with(|history| history.borrow().as_ref().map(|history| history.background));
@@ -807,38 +1066,41 @@ unsafe extern "system" fn history_proc(
             if draw.CtlID as usize != MORE {
                 return DefWindowProcW(window, message, wparam, lparam);
             }
-            let palette = ui::palette();
-            let brush = CreateSolidBrush(colorref(palette.background));
-            FillRect(draw.hDC, &draw.rcItem, brush);
-            DeleteObject(brush);
-            ui::rounded_box(
-                draw.hDC,
-                draw.rcItem,
-                palette.surface,
-                palette.border,
-                12 * GetDpiForWindow(window) as i32 / 96,
-            );
-            let mut text = [0u16; 64];
-            let count = GetWindowTextW(draw.hwndItem, text.as_mut_ptr(), text.len() as i32);
-            let mut bounds = draw.rcItem;
-            SetBkMode(draw.hDC, TRANSPARENT as i32);
-            SetTextColor(draw.hDC, colorref(palette.ink));
-            if let Some(font) =
-                HISTORY.with(|history| history.borrow().as_ref().map(|state| state.font))
-            {
-                let old = SelectObject(draw.hDC, font);
-                DrawTextW(
+            ui::buffered_button(draw, |draw| {
+                let palette = ui::palette();
+                let brush = CreateSolidBrush(colorref(palette.background));
+                FillRect(draw.hDC, &draw.rcItem, brush);
+                DeleteObject(brush);
+                ui::rounded_box(
                     draw.hDC,
-                    text.as_ptr(),
-                    count,
-                    &mut bounds,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    draw.rcItem,
+                    palette.surface,
+                    if draw.itemState & ODS_FOCUS != 0 {
+                        palette.ink
+                    } else {
+                        palette.border
+                    },
+                    12 * GetDpiForWindow(window) as i32 / 96,
                 );
-                SelectObject(draw.hDC, old);
-            }
-            if draw.itemState & ODS_FOCUS != 0 {
-                DrawFocusRect(draw.hDC, &bounds);
-            }
+                let mut text = [0u16; 64];
+                let count = GetWindowTextW(draw.hwndItem, text.as_mut_ptr(), text.len() as i32);
+                let mut bounds = draw.rcItem;
+                SetBkMode(draw.hDC, TRANSPARENT as i32);
+                SetTextColor(draw.hDC, colorref(palette.ink));
+                if let Some(font) =
+                    HISTORY.with(|history| history.borrow().as_ref().map(|state| state.font))
+                {
+                    let old = SelectObject(draw.hDC, font);
+                    DrawTextW(
+                        draw.hDC,
+                        text.as_ptr(),
+                        count,
+                        &mut bounds,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    SelectObject(draw.hDC, old);
+                }
+            });
             1
         }
 
