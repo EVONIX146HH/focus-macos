@@ -1,6 +1,6 @@
 ## Luma for Windows
 
-Luma 1.0.0 brings the macOS-inspired compact timer and independent workspace to Windows.
+Luma 1.0.0 is the first stable Windows release, with a macOS-inspired compact timer and independent workspace.
 
 - Ordinary launch opens the timer immediately and shows Luma in the Windows taskbar.
 - The compact timer uses a centered brand, phase selector, large countdown, project picker and icon-based navigation.
@@ -21,4 +21,4 @@ The ZIP is a portable alternative containing the same executable. SHA-256 checks
 
 Verified on Windows 11 x64. The installer also targets Windows 10 version 2004 and later, whose compatibility was outside the verification scope for this release. The installer does not require administrator privileges. It preserves projects, history and preferences in the local Luma data directory when the program is uninstalled.
 
-The Windows x64 candidate is unsigned. Publication is subject to the remaining actual sleep and restart verification on Windows 11.
+This release passed 27 automated tests and desktop verification on Windows 11, including actual notifications and sounds, global shortcuts, startup at login, physical sleep and restart, restoration of confirmed focus time, and upgrade from 0.1.1 with existing SQLite data preserved. The Windows x64 packages are unsigned.

@@ -1,6 +1,6 @@
 # Luma for Windows
 
-Native Windows preview written in Rust with a Direct2D/DirectWrite timer window
+Native Windows application written in Rust with a Direct2D/DirectWrite timer window
 and Win32 notification-area controls. Solar, Prism and Beam use the same
 light/dark palettes as Luma for macOS, including the timer gradient, Crystal
 dashboard and themed settings. The compact timer stays available in a separate window. Projects, session history and
@@ -8,10 +8,10 @@ preferences are stored locally in SQLite.
 
 ## Install
 
-The [Windows 0.1.1 preview](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.1) is an unsigned x64 release. Development targets Windows 10 version 2004 and later. The 1.0.0 candidate is undergoing desktop verification before publication.
+The [Windows 1.0.0 stable release](https://github.com/ch3rusha/luma/releases/tag/windows-v1.0.0) is an unsigned x64 release verified on Windows 11. The installer targets Windows 10 version 2004 and later; Windows 10 compatibility was excluded from the verification scope.
 
-- [Download the x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64-Setup.exe)
-- [Download the x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64.zip)
+- [Download the x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v1.0.0/Luma-1.0.0-Windows-x64-Setup.exe)
+- [Download the x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v1.0.0/Luma-1.0.0-Windows-x64.zip)
 
 Run the Setup executable for a per-user installation with a Start menu shortcut
 and optional desktop shortcut, or extract the portable ZIP and run `Luma.exe`.
@@ -214,4 +214,4 @@ without resizing or changing focus:
 ./windows/scripts/measure-resources.ps1 -Executable windows/target/release/luma-windows.exe -MoveWindows -ReportPath dist/windows-resources.json
 ```
 
-See [release verification](RELEASE-VERIFICATION.md) for the candidate's desktop test results and outstanding checks.
+See [release verification](RELEASE-VERIFICATION.md) for the desktop test results and verification scope.

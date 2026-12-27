@@ -4,29 +4,29 @@
 
 <h1 align="center">Luma</h1>
 
-A lightweight native Pomodoro timer for macOS. Luma (previously Focus) is built with Swift, AppKit and SwiftUI, with an emphasis on a small footprint and a calm, minimal interface.
+A lightweight native Pomodoro timer for macOS and Windows. Luma (previously Focus) is built with Swift, AppKit and SwiftUI on macOS, with an emphasis on a small footprint and a calm, minimal interface.
 
-A native Rust preview for Windows with a themed timer, local SQLite projects and session history, Crystal analytics and settings is available in [windows/](windows/README.md).
+A native Rust version for Windows with a themed timer, local SQLite projects and session history, Crystal analytics and settings is available in [windows/](windows/README.md).
 
 ## Download
 
 ### macOS — stable release
 
-[Download the latest Luma for macOS](https://github.com/ch3rusha/luma/releases/latest)
+[Download Luma for macOS](https://github.com/ch3rusha/luma/releases/tag/v0.7.4)
 
 - [Luma 0.7.4 DMG](https://github.com/ch3rusha/luma/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.dmg)
 - [Luma 0.7.4 ZIP](https://github.com/ch3rusha/luma/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.zip)
 
 Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel Macs. Open the downloaded DMG, drag Luma.app into Applications, and launch it. The ZIP is an alternative containing the same app. Release builds use ad-hoc signing and have not been notarized by Apple. macOS may require approval for this particular app on first launch ([Apple's guidance](https://support.apple.com/en-us/102445)).
 
-### Windows — 0.1.1 preview
+### Windows — 1.0.0 stable release
 
-[View the Windows preview release](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.1)
+[View the Windows 1.0.0 release](https://github.com/ch3rusha/luma/releases/tag/windows-v1.0.0)
 
-- [Download Windows x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64-Setup.exe)
-- [Download Windows x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64.zip)
+- [Download Windows x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v1.0.0/Luma-1.0.0-Windows-x64-Setup.exe)
+- [Download Windows x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v1.0.0/Luma-1.0.0-Windows-x64.zip)
 
-Supports Windows 10 version 2004 or later, including Windows 11, on x64-compatible systems. Run the installer for a per-user installation, or extract the ZIP and open Luma.exe. Preview packages are unsigned.
+Verified on Windows 11 x64. The installer targets Windows 10 version 2004 and later, with Windows 10 compatibility unverified for this release. Run the installer for a per-user installation, or extract the ZIP and open Luma.exe. Windows packages are unsigned.
 
 [All releases](https://github.com/ch3rusha/luma/releases)
 

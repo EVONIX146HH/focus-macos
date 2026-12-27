@@ -1,6 +1,6 @@
-# Windows 1.0.0 candidate verification
+# Windows 1.0.0 release verification
 
-Status: local release candidate. Keep the GitHub release unpublished until the remaining desktop checks are complete.
+Status: verified for stable publication on Windows 11 x64. All checks in the agreed release scope passed.
 
 ## Verified on Windows 11
 
@@ -22,6 +22,9 @@ Test machine: Windows 11 Pro x64, build 26300. Inno Setup 6.7.4 and native Rust/
 | Install 0.1.1, update to 1.0.0, installed executable self-check and uninstall | Passed with a separate installer identity on this machine |
 | Upgrade existing installation using production installer identity | Passed; registered 1.0.0, executable hash matched, database preserved byte for byte before launch, previous paused timer restored |
 | Physical sleep/resume on Windows 11 | Passed; Kernel-Power events 42 and 107, Power-Troubleshooter event 1, same test process and session, 1419.1375 seconds remaining on both post-resume reads, SQLite integrity OK |
+| Actual system restart, startup at login and timer recovery | Passed; new Windows boot, process started with the production `--autostart` command in the notification area; active isolated session checkpoint restored paused with 1367.2856 seconds remaining |
+| Actual focus history after restart | Passed; the resumed isolated session recorded exactly 132.7144072 seconds in one ended-early session, with the segment sum matching and SQLite integrity OK |
+| Personal data and startup setting after verification | Passed; personal paused checkpoint and project/history counts unchanged; original disabled startup restored and normal 1.0.0 relaunched |
 
 The system diagnostic and resource benchmarks operate without personal project data. The isolated installer check left the existing 0.1.1 installation intact. A subsequent authorized production upgrade preserved the existing database and retained a verified backup before replacing the executable.
 
@@ -43,10 +46,8 @@ Windows 11 x64, release executable of 2,600,960 bytes. Each mode used an isolate
 
 All modes used one process. An earlier measurement recorded 73.10% of one core in History and 8.59% in Settings. Those spikes did not recur in four targeted checks or the repeated full run of the same original build. The follow-up changes eliminated unnecessary scroll-thumb invalidations, settings rebuilds on unchanged activation, and drawing rounded shapes outside the paint region. The release self-check also exercises the unchanged-scroll and activation paths. The original transient spike's cause remains unconfirmed.
 
-## Remaining before stable publication
+## Verification scope
 
-- Test restart and launch at login. A running isolated focus session and the real production Run entry were prepared for the approved restart. The originally disabled startup setting will be restored after the test. The durable verification artifacts are in `dist/power-verification`.
+Windows 10 testing was excluded from the release verification scope by the maintainer. The Windows 11 test machine has one display at 125% scaling. Multiple physical monitors were unavailable; layout calculations at other DPI scales passed. Restart exercised the actual end-session and login path. A separate sign-out-only cycle was not performed. The durable local power verification artifacts are in `dist/power-verification`.
 
-Windows 10 testing was excluded from the release verification scope by the maintainer. The Windows 11 test machine has one display at 125% scaling. Multiple physical monitors were unavailable; layout calculations at other DPI scales passed.
-
-The release assets are unsigned. The workflow can prepare a draft with stable release metadata once verification is complete.
+The release assets are unsigned. The maintainer approved stable publication for Windows 11.
