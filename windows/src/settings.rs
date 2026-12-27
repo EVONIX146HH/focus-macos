@@ -695,6 +695,21 @@ pub(crate) fn verify_interval_controls(window: HWND) -> io::Result<()> {
                     "A settings tab rebuilt with hidden controls",
                 ));
             }
+            let mut panel: RECT = zeroed();
+            GetWindowRect(window, &mut panel);
+            for control in controls {
+                let mut bounds: RECT = zeroed();
+                if GetWindowRect(control, &mut bounds) == 0
+                    || bounds.left < panel.left
+                    || bounds.top < panel.top
+                    || bounds.right > panel.right
+                    || bounds.bottom > panel.bottom
+                {
+                    return Err(io::Error::other(
+                        "Settings controls exceed the available panel at its current DPI",
+                    ));
+                }
+            }
             RedrawWindow(
                 window,
                 null(),

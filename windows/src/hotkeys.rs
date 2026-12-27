@@ -63,3 +63,8 @@ pub fn action(id: usize) -> Option<ShortcutAction> {
     let action = *ShortcutAction::ALL.get(index)?;
     REGISTERED.with(|registered| (registered.get() & (1 << index) != 0).then_some(action))
 }
+
+pub(crate) fn registered_id(action: ShortcutAction) -> Option<usize> {
+    let id = BASE as usize + action.index();
+    self::action(id).map(|_| id)
+}

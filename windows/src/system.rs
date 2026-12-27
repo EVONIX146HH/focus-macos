@@ -108,12 +108,16 @@ fn startup_command() -> io::Result<Vec<u16>> {
 }
 
 pub fn autostart_status() -> io::Result<Autostart> {
+    autostart_status_for(RUN_VALUE)
+}
+
+fn autostart_status_for(name: &str) -> io::Result<Autostart> {
     let mut bytes = 0u32;
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             wide(RUN_KEY).as_ptr(),
-            wide(RUN_VALUE).as_ptr(),
+            wide(name).as_ptr(),
             RRF_RT_REG_SZ,
             null_mut(),
             null_mut(),
@@ -133,7 +137,7 @@ pub fn autostart_status() -> io::Result<Autostart> {
                 RegGetValueW(
                     HKEY_CURRENT_USER,
                     wide(RUN_KEY).as_ptr(),
-                    wide(RUN_VALUE).as_ptr(),
+                    wide(name).as_ptr(),
                     RRF_RT_REG_SZ,
                     null_mut(),
                     command.as_mut_ptr().cast(),
@@ -146,7 +150,10 @@ pub fn autostart_status() -> io::Result<Autostart> {
             Ok(
                 if startup_command().is_ok_and(|expected| {
                     String::from_utf16_lossy(&command)
-                        .eq_ignore_ascii_case(&String::from_utf16_lossy(&expected))
+                        .trim_end_matches('\0')
+                        .eq_ignore_ascii_case(
+                            String::from_utf16_lossy(&expected).trim_end_matches('\0'),
+                        )
                 }) {
                     Autostart::Registered
                 } else {
@@ -169,6 +176,10 @@ impl Drop for Key {
 }
 
 pub fn set_autostart(enabled: bool) -> io::Result<()> {
+    set_autostart_for(RUN_VALUE, enabled)
+}
+
+fn set_autostart_for(value: &str, enabled: bool) -> io::Result<()> {
     let command = enabled.then(startup_command).transpose()?;
     unsafe {
         let mut handle = null_mut();
@@ -200,7 +211,7 @@ pub fn set_autostart(enabled: bool) -> io::Result<()> {
             return Err(io::Error::from_raw_os_error(code as i32));
         }
         let key = Key(handle);
-        let name = wide(RUN_VALUE);
+        let name = wide(value);
         let result = if let Some(command) = command {
             RegSetValueExW(
                 key.0,
@@ -219,6 +230,30 @@ pub fn set_autostart(enabled: bool) -> io::Result<()> {
             Err(io::Error::from_raw_os_error(result as i32))
         }
     }
+}
+
+pub(crate) fn verify_autostart() -> io::Result<()> {
+    let value = format!("Luma.Windows.Verification.{}", uuid::Uuid::new_v4());
+    let result = set_autostart_for(&value, true).and_then(|_| {
+        let status = autostart_status_for(&value)?;
+        if status == Autostart::Registered {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "Windows startup registration was {status:?} after writing the test value"
+            )))
+        }
+    });
+    // Always remove the temporary value; the production Luma.Windows value is untouched.
+    let cleanup = set_autostart_for(&value, false);
+    result?;
+    cleanup?;
+    if autostart_status_for(&value)? != Autostart::Disabled {
+        return Err(io::Error::other(
+            "Temporary startup registration was not removed",
+        ));
+    }
+    Ok(())
 }
 
 pub fn play_sound(phase: Phase) -> bool {

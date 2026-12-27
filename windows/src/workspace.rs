@@ -248,7 +248,10 @@ unsafe fn resize_for_page(window: HWND, page: Page, initial: bool) {
 unsafe fn page_bounds(window: HWND, page: Page) -> RECT {
     let mut bounds: RECT = zeroed();
     GetClientRect(window, &mut bounds);
-    let dpi = scale(window);
+    content_bounds(bounds, page, scale(window))
+}
+
+fn content_bounds(mut bounds: RECT, page: Page, dpi: i32) -> RECT {
     if page != Page::Timer {
         bounds.top = HEADER * dpi / 96;
     }
@@ -261,6 +264,36 @@ unsafe fn page_bounds(window: HWND, page: Page) -> RECT {
         bounds.bottom = bounds.top + height;
     }
     bounds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_fits_compact_and_large_desktops_at_common_dpi_scales() {
+        for dpi in [96, 120, 144, 192] {
+            for (width, height) in [(1280, 680), (1920, 1000), (2560, 1360), (3840, 2080)] {
+                for page in Page::ALL {
+                    let outer = unsafe { outer_size(page.size(), dpi as u32) };
+                    let client = RECT {
+                        left: 0,
+                        top: 0,
+                        right: outer.0.min(width) - 24 * dpi / 96,
+                        bottom: outer.1.min(height) - 48 * dpi / 96,
+                    };
+                    let content = content_bounds(client, page, dpi);
+                    assert!(content.left >= 0 && content.top >= 0);
+                    assert!(content.right > content.left && content.bottom > content.top);
+                    assert!(content.right <= client.right && content.bottom <= client.bottom);
+                    if page == Page::Settings {
+                        assert!(content.right - content.left <= 680 * dpi / 96);
+                        assert!(content.bottom - content.top <= 460 * dpi / 96);
+                    }
+                }
+            }
+        }
+    }
 }
 
 unsafe fn layout(window: HWND) -> bool {
@@ -565,6 +598,58 @@ pub fn appearance_changed() {
         }
     }
 }
+
+unsafe fn verify_minimum_size(window: HWND, page: Page) -> io::Result<()> {
+    let dpi = GetDpiForWindow(window).max(96);
+    let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    let mut info: MONITORINFO = zeroed();
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(monitor, &mut info) == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let (width, height) = outer_size(page.minimum(), dpi);
+    let width = width.min(info.rcWork.right - info.rcWork.left);
+    let height = height.min(info.rcWork.bottom - info.rcWork.top);
+    let mut frame: RECT = zeroed();
+    GetWindowRect(window, &mut frame);
+    SetWindowPos(
+        window,
+        null_mut(),
+        frame
+            .left
+            .clamp(info.rcWork.left, info.rcWork.right - width),
+        frame
+            .top
+            .clamp(info.rcWork.top, info.rcWork.bottom - height),
+        width,
+        height,
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    );
+    verify_page_bounds(window)
+}
+
+unsafe fn verify_page_bounds(window: HWND) -> io::Result<()> {
+    let child = child_for(window);
+    let mut parent: RECT = zeroed();
+    let mut bounds: RECT = zeroed();
+    let mut origin = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    GetClientRect(window, &mut parent);
+    ClientToScreen(window, &mut origin);
+    if child.is_null()
+        || GetWindowRect(child, &mut bounds) == 0
+        || bounds.left < origin.x
+        || bounds.top < origin.y
+        || bounds.right > origin.x + parent.right
+        || bounds.bottom > origin.y + parent.bottom
+        || bounds.right <= bounds.left
+        || bounds.bottom <= bounds.top
+    {
+        return Err(io::Error::other(
+            "Workspace page exceeds the visible client area",
+        ));
+    }
+    Ok(())
+}
 /// Exercises actual Win32 page creation, painting, navigation and cleanup with
 /// the isolated release-check controller, never the user's settings or database.
 pub(crate) fn verify() -> io::Result<()> {
@@ -572,10 +657,16 @@ pub(crate) fn verify() -> io::Result<()> {
     let timer = handle();
     let timer_child = child_for(timer);
     crate::projects::verify_editor(timer)?;
+    unsafe {
+        verify_minimum_size(timer, Page::Timer)?;
+    }
     tray::perform(Action::Toggle);
     crate::window::refresh();
     show(Page::Analytics)?;
     let workspace = auxiliary();
+    unsafe {
+        verify_minimum_size(workspace, Page::Analytics)?;
+    }
     let mut previous: HWND = null_mut();
     for page in [
         Page::Analytics,
@@ -584,6 +675,9 @@ pub(crate) fn verify() -> io::Result<()> {
         Page::Analytics,
     ] {
         show(page)?;
+        unsafe {
+            verify_page_bounds(workspace)?;
+        }
         let child = child_for(workspace);
         if page == Page::Settings {
             crate::settings::verify_interval_controls(child)?;
@@ -621,6 +715,38 @@ pub(crate) fn verify() -> io::Result<()> {
         }
         previous = child;
     }
+    use luma_windows::preferences::{Appearance, Language, Theme};
+    let original = tray::preferences();
+    for theme in Theme::ALL {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            for language in [Language::English, Language::Russian] {
+                let mut prefs = tray::preferences();
+                prefs.theme = theme;
+                prefs.appearance = appearance;
+                prefs.language = language;
+                tray::update_preferences(prefs).map_err(io::Error::other)?;
+                for page in [Page::History, Page::Settings, Page::Analytics] {
+                    show(page)?;
+                    unsafe {
+                        verify_page_bounds(workspace)?;
+                        let child = child_for(workspace);
+                        RedrawWindow(
+                            child,
+                            null(),
+                            null_mut(),
+                            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE,
+                        );
+                        if page == Page::Analytics && !crate::crystal::has_renderer() {
+                            return Err(io::Error::other(
+                                "Theme or language switch prevented analytics rendering",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tray::update_preferences(original).map_err(io::Error::other)?;
     unsafe {
         ShowWindow(workspace, SW_MINIMIZE);
         if !crate::window::display_timer_active() || crate::crystal::has_renderer() {
