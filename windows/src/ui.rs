@@ -186,7 +186,7 @@ pub unsafe fn rounded_box(
     let mut pen = null_mut();
     let width = bounds.right - bounds.left;
     let height = bounds.bottom - bounds.top;
-    if width <= 1 || height <= 1 {
+    if width <= 1 || height <= 1 || RectVisible(dc, &bounds) == 0 {
         return;
     }
     let size = diameter.max(1).min(width - 1).min(height - 1) as f32;

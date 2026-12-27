@@ -443,6 +443,9 @@ unsafe fn scroll_to(scrollbar: HWND, list: HWND, y: i32, offset: i32) {
     let target = ((i64::from(position) * i64::from(thumb.max_top) + i64::from(thumb.travel / 2))
         / i64::from(thumb.travel)) as i32;
     let top = SendMessageW(list, LVM_GETTOPINDEX, 0, 0) as i32;
+    if target == top {
+        return;
+    }
     let mut row = RECT {
         left: LVIR_BOUNDS as i32,
         ..zeroed()
@@ -462,7 +465,6 @@ unsafe fn scroll_to(scrollbar: HWND, list: HWND, y: i32, offset: i32) {
             (target - top).saturating_mul(height) as LPARAM,
         );
     }
-    InvalidateRect(scrollbar, null(), 0);
 }
 
 unsafe extern "system" fn list_scroll_proc(
@@ -476,11 +478,17 @@ unsafe extern "system" fn list_scroll_proc(
     if message == WM_NCDESTROY {
         RemoveWindowSubclass(window, Some(list_scroll_proc), id);
     }
-    let result = DefSubclassProc(window, message, wparam, lparam);
-    if matches!(
+    let scroll_input = matches!(
         message,
         WM_VSCROLL | WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | LVM_SCROLL | LVM_ENSUREVISIBLE
-    ) {
+    );
+    let previous_top = if scroll_input {
+        SendMessageW(window, LVM_GETTOPINDEX, 0, 0)
+    } else {
+        0
+    };
+    let result = DefSubclassProc(window, message, wparam, lparam);
+    if scroll_input && SendMessageW(window, LVM_GETTOPINDEX, 0, 0) != previous_top {
         InvalidateRect(reference as HWND, null(), 0);
     }
     result
@@ -540,6 +548,7 @@ unsafe extern "system" fn scrollbar_proc(
                 SetFocus(list);
                 SetCapture(window);
                 scroll_to(window, list, y, offset);
+                InvalidateRect(window, null(), 0);
             }
             0
         }
@@ -553,9 +562,14 @@ unsafe extern "system" fn scrollbar_proc(
             ReleaseCapture();
             0
         }
-        WM_CAPTURECHANGED | WM_DESTROY => {
+        WM_CAPTURECHANGED => {
+            if SCROLL_DRAG.with(|drag| drag.replace(None)).is_some() {
+                InvalidateRect(window, null(), 0);
+            }
+            0
+        }
+        WM_DESTROY => {
             SCROLL_DRAG.with(|drag| drag.set(None));
-            InvalidateRect(window, null(), 0);
             0
         }
         WM_MOUSEWHEEL => SendMessageW(list, message, wparam, lparam),
@@ -901,6 +915,18 @@ pub(crate) fn verify_populated() -> io::Result<()> {
         if SendMessageW(list, LVM_GETTOPINDEX, 0, 0) != 0 {
             return Err(io::Error::other(
                 "Themed history scroll bar did not return to top",
+            ));
+        }
+        RedrawWindow(
+            scrollbar,
+            null(),
+            null_mut(),
+            RDW_INVALIDATE | RDW_UPDATENOW,
+        );
+        scroll_to(scrollbar, list, thumb.track_top, 0);
+        if GetUpdateRect(scrollbar, null_mut(), 0) != 0 {
+            return Err(io::Error::other(
+                "Unchanged scroll position invalidated the thumb",
             ));
         }
         HISTORY.with(|history| {

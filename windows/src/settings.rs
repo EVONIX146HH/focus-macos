@@ -163,8 +163,17 @@ pub(crate) fn recording_active() -> bool {
 }
 
 pub(crate) fn activated() {
-    if SETTINGS.with(|state| state.borrow().as_ref().is_some_and(|state| state.tab == 0)) {
-        post_refresh();
+    let startup = SETTINGS.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .filter(|state| state.tab == 0)
+            .map(|state| state.startup)
+    });
+    if let Some(previous) = startup {
+        if tray::can_configure_system() && crate::system::autostart_status().ok() != previous {
+            post_refresh();
+        }
     }
 }
 
@@ -676,6 +685,13 @@ unsafe fn number(window: HWND, id: usize) -> Option<u32> {
 
 pub(crate) fn verify_interval_controls(window: HWND) -> io::Result<()> {
     unsafe {
+        let pending = REFRESH_PENDING.with(Cell::get);
+        activated();
+        if REFRESH_PENDING.with(Cell::get) != pending {
+            return Err(io::Error::other(
+                "Unchanged settings requested a rebuild on activation",
+            ));
+        }
         for tab in [0, 2, 3, 1] {
             command(window, TAB + tab);
             rebuild()?;
@@ -1203,10 +1219,8 @@ unsafe extern "system" fn window_proc(
         WM_ACTIVATE => {
             if wparam & 0xffff == WA_INACTIVE as usize {
                 cancel_recording();
-            } else if SETTINGS
-                .with(|state| state.borrow().as_ref().is_some_and(|state| state.tab == 0))
-            {
-                post_refresh();
+            } else {
+                activated();
             }
             DefWindowProcW(window, message, wparam, lparam)
         }
