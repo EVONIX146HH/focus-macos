@@ -12,23 +12,23 @@ A native Rust preview for Windows with a themed timer, local SQLite projects and
 
 ### macOS — stable release
 
-[Download the latest Luma for macOS](https://github.com/ch3rusha/luma-macos/releases/latest)
+[Download the latest Luma for macOS](https://github.com/ch3rusha/luma/releases/latest)
 
-- [Luma 0.7.4 DMG](https://github.com/ch3rusha/luma-macos/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.dmg)
-- [Luma 0.7.4 ZIP](https://github.com/ch3rusha/luma-macos/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.zip)
+- [Luma 0.7.4 DMG](https://github.com/ch3rusha/luma/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.dmg)
+- [Luma 0.7.4 ZIP](https://github.com/ch3rusha/luma/releases/download/v0.7.4/Luma-0.7.4-macOS-universal.zip)
 
 Luma requires macOS 26 or later and supports Apple Silicon and compatible Intel Macs. Open the downloaded DMG, drag Luma.app into Applications, and launch it. The ZIP is an alternative containing the same app. Release builds use ad-hoc signing and have not been notarized by Apple. macOS may require approval for this particular app on first launch ([Apple's guidance](https://support.apple.com/en-us/102445)).
 
 ### Windows — 0.1.0 preview
 
-[View the Windows preview release](https://github.com/ch3rusha/luma-macos/releases/tag/windows-v0.1.0)
+[View the Windows preview release](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.0)
 
-- [Download Windows x64 installer (EXE)](https://github.com/ch3rusha/luma-macos/releases/download/windows-v0.1.0/Luma-0.1.0-Windows-x64-Setup.exe)
-- [Download Windows x64 portable ZIP](https://github.com/ch3rusha/luma-macos/releases/download/windows-v0.1.0/Luma-0.1.0-Windows-x64.zip)
+- [Download Windows x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.0/Luma-0.1.0-Windows-x64-Setup.exe)
+- [Download Windows x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.0/Luma-0.1.0-Windows-x64.zip)
 
 Supports Windows 10 version 2004 or later, including Windows 11, on x64-compatible systems. Run the installer for a per-user installation, or extract the ZIP and open Luma.exe. Preview packages are unsigned.
 
-[All releases](https://github.com/ch3rusha/luma-macos/releases)
+[All releases](https://github.com/ch3rusha/luma/releases)
 
 ## Screenshots
 

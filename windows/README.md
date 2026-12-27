@@ -9,7 +9,7 @@ preferences are stored locally in SQLite.
 ## Install
 
 Windows 0.1.0 is an unsigned x64 preview for Windows 10 version 2004 and later.
-Windows versions have separate `windows-v*` tags on the [GitHub releases page](https://github.com/ch3rusha/luma-macos/releases).
+Windows versions have separate `windows-v*` tags on the [GitHub releases page](https://github.com/ch3rusha/luma/releases).
 Run the Setup executable for a per-user installation with a Start menu shortcut
 and optional desktop shortcut, or extract the portable ZIP and run `Luma.exe`.
 Uninstalling preserves the local database and preferences.
