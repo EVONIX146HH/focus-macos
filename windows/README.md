@@ -8,7 +8,7 @@ preferences are stored locally in SQLite.
 
 ## Install
 
-The [Windows 0.1.1 preview](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.1) is an unsigned x64 release for Windows 10 version 2004 and later, with a unified desktop window.
+The [Windows 0.1.1 preview](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.1) is an unsigned x64 release. Development targets Windows 10 version 2004 and later. The 1.0.0 candidate is undergoing desktop verification before publication.
 
 - [Download the x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64-Setup.exe)
 - [Download the x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64.zip)
@@ -30,6 +30,16 @@ The script runs tests and verifies the native executable, independent timer and 
 then writes the installer, ZIP and SHA-256 checksums. On a clean Windows CI
 machine, `-VerifyInstaller` also checks installation and uninstallation.
 Pushing a `windows-v*` tag matching the Cargo version prepares a draft prerelease.
+After completing desktop verification, manually dispatch the release workflow with
+the corresponding tag and `stable` enabled to prepare a stable draft.
+On a development machine with Luma installed, `-VerifyInstallerIsolated` uses a
+separate installation identity. Pass `-PreviousExecutable` with an earlier Luma
+executable to additionally verify upgrading the isolated installation.
+
+Run the system integration diagnostic against the built executable with
+`--verify-system report.txt`. Add `--expect-hotkey` and press Ctrl+Alt+Shift+F9
+within 30 seconds to verify delivery of a real global shortcut. The test uses
+temporary data and a separate startup entry, and triggers a test notification and sounds.
 
 ## Run on Windows
 
@@ -193,11 +203,15 @@ for different states:
 - `-ArgumentList '--benchmark-settings'` — open Settings in the isolated
   database. System hotkeys, autostart registration and completion alerts are
   disabled in benchmark modes.
+- `-ArgumentList '--benchmark-history'` — History with representative sessions.
 
-Record CPU, memory, process count and executable size on Windows hardware before
-setting a performance baseline.
+The measurement script runs all seven modes sequentially and can save the
+CPU, memory, child process count and executable size as JSON. Add
+`-MoveWindows` to measure repeated position changes of History and Settings
+without resizing or changing focus:
 
-## Next milestones
+```powershell
+./windows/scripts/measure-resources.ps1 -Executable windows/target/release/luma-windows.exe -MoveWindows -ReportPath dist/windows-resources.json
+```
 
-1. Windows desktop integration testing and resource measurements.
-2. Windows preview feedback and distribution improvements.
+See [release verification](RELEASE-VERIFICATION.md) for the candidate's desktop test results and outstanding checks.

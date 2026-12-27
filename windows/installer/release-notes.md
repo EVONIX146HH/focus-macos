@@ -1,12 +1,15 @@
 ## Luma for Windows
 
-Luma 0.1.1 brings the macOS-inspired compact timer and unified workspace to the Windows preview.
+Luma 1.0.0 brings the macOS-inspired compact timer and independent workspace to Windows.
 
 - Ordinary launch opens the timer immediately and shows Luma in the Windows taskbar.
 - The compact timer uses a centered brand, phase selector, large countdown, project picker and icon-based navigation.
-- Crystal analytics, history and settings open in the same window and share the running timer.
+- Crystal analytics, history and settings open in a separate workspace and share the running timer.
+- History uses themed rows and scrolling, with cached rendering for smoother window movement.
+- Settings uses themed interval steppers and buffered controls for smoother tab changes.
+- History and Settings avoid redundant redraws during scrolling, activation and window movement.
 - The workspace adapts to screen size and DPI. Minimizing or leaving a page releases its render resources when appropriate.
-- Projects, local SQLite history, themes, notifications, sounds, global shortcuts and launch at login remain available.
+- Projects, local SQLite history, themes, notifications, sounds, global shortcuts and launch at login remain available. Startup status now correctly recognizes the saved Run entry.
 
 ### Installation
 
@@ -18,4 +21,4 @@ The ZIP is a portable alternative containing the same executable. SHA-256 checks
 
 Requires Windows 10 version 2004 or later on an x64-compatible system. The installer does not require administrator privileges. It preserves projects, history and preferences in the local Luma data directory when the program is uninstalled.
 
-The native Windows x64 build passed 26 automated tests, workspace navigation and rendering checks, minimize/restore checks, and installation and uninstallation verification. This is an unsigned preview build. Manual desktop and system integration testing will continue before a stable release.
+The Windows x64 candidate is unsigned. Publication is subject to desktop verification, including compatibility on Windows 10 and actual sleep and restart behavior.

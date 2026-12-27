@@ -10,6 +10,11 @@ on:
         description: Existing Windows version tag to package
         required: true
         type: string
+      stable:
+        description: Prepare a stable draft after desktop verification
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -75,24 +80,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_STABLE: ${{ inputs.stable || false }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           $tag = $env:RELEASE_TAG
           $version = $env:RELEASE_VERSION
+          $stable = $env:RELEASE_STABLE -eq 'true'
+          $title = if ($stable) { "Luma for Windows $version" } else { "Luma for Windows $version (Preview)" }
           $base = "Luma-$version-Windows-x64"
           $assets = @("dist/$base-Setup.exe", "dist/$base.zip", 'dist/SHA256SUMS-windows.txt')
           $draft = gh release view $tag --json isDraft --jq '.isDraft' 2>$null
           if ($LASTEXITCODE -eq 0) {
             if ($draft -ne 'true') { throw 'The release is already published; refusing to modify its assets.' }
             gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub draft release upload failed.' }
+            gh release edit $tag "--prerelease=$(!$stable)" --title $title
           } else {
-            gh release create $tag @assets --verify-tag --draft --prerelease --latest=false --title "Luma for Windows $version (Preview)" --notes-file windows/installer/release-notes.md
+            gh release create $tag @assets --verify-tag --draft "--prerelease=$(!$stable)" --latest=false --title $title --notes-file windows/installer/release-notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw 'GitHub draft release upload failed.' }
           $release = gh release view $tag --json url,isDraft,isPrerelease,assets | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or !$release.isDraft) { throw 'Expected a draft release.' }
+          if ($LASTEXITCODE -ne 0 -or !$release.isDraft -or $release.isPrerelease -eq $stable) { throw 'Expected a draft release with the requested stability status.' }
           foreach ($asset in $assets) {
             $file = Get-Item -LiteralPath $asset
             $remote = $release.assets | Where-Object name -eq $file.Name
