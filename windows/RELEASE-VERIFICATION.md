@@ -11,17 +11,19 @@ Test machine: Windows 11 Pro x64, build 26300. Inno Setup 6.7.4 and native Rust/
 | Rust formatting and 27 automated tests | Passed |
 | Timer lifecycle, projects, preferences, analytics, history, SQLite migration, failed writes and interrupted sessions | Passed |
 | Independent timer and workspace, native rendering, window bounds, tab navigation, settings steppers, history row cache and minimize/restore | Passed |
-| Solar, Prism and Beam with light/dark and English/Russian; minimum-size layouts | Passed on the test desktop |
+| Solar, Prism and Beam with light/dark and English/Russian; minimum-size layouts | Passed on the test desktop (125% DPI) |
 | Layout calculation at 100%, 125%, 150% and 200% DPI | Passed automated calculation |
 | Actual global keyboard shortcut and duplicate shortcut rejection | Passed (Ctrl+Alt+Shift+F9 on the test desktop) |
 | Tray icon and duplicate instance activation | Passed |
-| Windows Run startup registration | Temporary registry write, read and removal passed |
+| Windows Run startup registration | Temporary registry write, read and removal passed; production Settings toggle returned Registered and the installed command matched |
 | Sleep/resume and end-session messages, database reopen, preferences and confirmed focus time | Passed through Win32 message simulation |
-| Notification and two completion sounds | Windows accepted requests; notification display and audible playback require confirmation |
+| Notification and two completion sounds | Windows accepted requests; the tester confirmed the actual notification and both sounds |
 | x64 installer and portable ZIP | Built, executable metadata and checksums verified, self-check passed |
 | Install 0.1.1, update to 1.0.0, installed executable self-check and uninstall | Passed with a separate installer identity on this machine |
+| Upgrade existing installation using production installer identity | Passed; registered 1.0.0, executable hash matched, database preserved byte for byte before launch, previous paused timer restored |
+| Physical sleep/resume on Windows 11 | Passed; Kernel-Power events 42 and 107, Power-Troubleshooter event 1, same test process and session, 1419.1375 seconds remaining on both post-resume reads, SQLite integrity OK |
 
-The system diagnostic and resource benchmarks operate without personal project data. The installer check used an isolated installation, and the previous 0.1.1 installation remained present and running afterwards.
+The system diagnostic and resource benchmarks operate without personal project data. The isolated installer check left the existing 0.1.1 installation intact. A subsequent authorized production upgrade preserved the existing database and retained a verified backup before replacing the executable.
 
 ## Resource measurements
 
@@ -43,9 +45,8 @@ All modes used one process. An earlier measurement recorded 73.10% of one core i
 
 ## Remaining before stable publication
 
-- Run the release and installer checks on Windows 10 x64, and inspect rendering and monitor changes on a real high-DPI or multi-monitor desktop.
-- Confirm installation and update using the production installer identity on a clean or disposable Windows profile, including existing SQLite data and startup registration.
-- Confirm actual notification display and system audio playback with Windows notification settings enabled.
-- Test physical sleep/resume, sign out, restart, and launch at login. Win32 message handling and database recovery have already been exercised.
+- Test restart and launch at login. A running isolated focus session and the real production Run entry were prepared for the approved restart. The originally disabled startup setting will be restored after the test. The durable verification artifacts are in `dist/power-verification`.
+
+Windows 10 testing was excluded from the release verification scope by the maintainer. The Windows 11 test machine has one display at 125% scaling. Multiple physical monitors were unavailable; layout calculations at other DPI scales passed.
 
 The release assets are unsigned. The workflow can prepare a draft with stable release metadata once verification is complete.

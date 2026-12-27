@@ -19,6 +19,6 @@ Luma 1.0.0 brings the macOS-inspired compact timer and independent workspace to 
 
 The ZIP is a portable alternative containing the same executable. SHA-256 checksums are provided for both downloads.
 
-Requires Windows 10 version 2004 or later on an x64-compatible system. The installer does not require administrator privileges. It preserves projects, history and preferences in the local Luma data directory when the program is uninstalled.
+Verified on Windows 11 x64. The installer also targets Windows 10 version 2004 and later, whose compatibility was outside the verification scope for this release. The installer does not require administrator privileges. It preserves projects, history and preferences in the local Luma data directory when the program is uninstalled.
 
-The Windows x64 candidate is unsigned. Publication is subject to desktop verification, including compatibility on Windows 10 and actual sleep and restart behavior.
+The Windows x64 candidate is unsigned. Publication is subject to the remaining actual sleep and restart verification on Windows 11.
