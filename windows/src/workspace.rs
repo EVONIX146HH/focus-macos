@@ -46,7 +46,7 @@ impl Page {
     fn minimum(self) -> (i32, i32) {
         match self {
             Self::Timer => (430, 390),
-            _ => (820, 565),
+            _ => (820, 608),
         }
     }
 
@@ -93,7 +93,7 @@ unsafe fn outer_size(size: (i32, i32), dpi: u32) -> (i32, i32) {
     (bounds.right - bounds.left, bounds.bottom - bounds.top)
 }
 
-unsafe fn resize_for_page(window: HWND, page: Page) {
+unsafe fn resize_for_page(window: HWND, page: Page, initial: bool) {
     if IsZoomed(window) != 0 {
         ShowWindow(window, SW_RESTORE);
     }
@@ -104,13 +104,21 @@ unsafe fn resize_for_page(window: HWND, page: Page) {
     let mut current: RECT = zeroed();
     GetWindowRect(window, &mut current);
     let (mut width, mut height) = (width, height);
-    let (mut x, mut y) = (current.left, current.top);
+    let (mut x, mut y) = (
+        (current.left + current.right - width) / 2,
+        (current.top + current.bottom - height) / 2,
+    );
     if GetMonitorInfoW(monitor, &mut monitor_info) != 0 {
         let work = monitor_info.rcWork;
         width = width.min(work.right - work.left);
         height = height.min(work.bottom - work.top);
-        x = x.clamp(work.left, (work.right - width).max(work.left));
-        y = y.clamp(work.top, (work.bottom - height).max(work.top));
+        if initial {
+            x = (work.left + work.right - width) / 2;
+            y = (work.top + work.bottom - height) / 2;
+        } else {
+            x = x.clamp(work.left, (work.right - width).max(work.left));
+            y = y.clamp(work.top, (work.bottom - height).max(work.top));
+        }
     }
     SetWindowPos(
         window,
@@ -134,7 +142,7 @@ unsafe fn page_bounds(window: HWND, page: Page) -> RECT {
         let width = (680 * dpi / 96).min(bounds.right);
         let height = (460 * dpi / 96).min((bounds.bottom - bounds.top).max(1));
         bounds.left = (bounds.right - width) / 2;
-        bounds.top += (bounds.bottom - bounds.top - height) / 2;
+        bounds.top += ((bounds.bottom - bounds.top - height) / 2).min(16 * dpi / 96);
         bounds.right = bounds.left + width;
         bounds.bottom = bounds.top + height;
     }
@@ -301,7 +309,7 @@ pub fn show(page: Page) -> io::Result<()> {
             }
             PAGE.with(|current| current.set(page));
             if fresh || (previous == Page::Timer) != (page == Page::Timer) {
-                resize_for_page(window, page);
+                resize_for_page(window, page, fresh);
             }
             let bounds = page_bounds(window, page);
             let created = match page {

@@ -134,8 +134,11 @@ unsafe fn client_layout(window: HWND) -> Option<(Layout, u32, u32, f32)> {
     if GetClientRect(window, &mut bounds) == 0 || bounds.right <= 0 || bounds.bottom <= 0 {
         return None;
     }
-    let dpi = GetDpiForWindow(window).max(96) as f32;
     let (width, height) = (bounds.right as u32, bounds.bottom as u32);
+    // Scale the design down only if the monitor cannot fit its minimum logical size.
+    let dpi = (GetDpiForWindow(window).max(96) as f32)
+        .min(width as f32 * 96.0 / 430.0)
+        .min(height as f32 * 96.0 / 390.0);
     Some((
         Layout::new(width as f32 * 96.0 / dpi, height as f32 * 96.0 / dpi),
         width,

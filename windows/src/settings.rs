@@ -53,6 +53,7 @@ struct Settings {
     tab: usize,
     children: Vec<HWND>,
     font: HFONT,
+    layout_dpi: i32,
     background: HBRUSH,
     surface: HBRUSH,
     recording: Option<ShortcutAction>,
@@ -107,6 +108,7 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
                 tab: 0,
                 children: Vec::new(),
                 font: null_mut(),
+                layout_dpi: 0,
                 background: null_mut(),
                 surface: null_mut(),
                 recording: None,
@@ -180,7 +182,19 @@ pub(crate) fn cancel_recording() {
 }
 
 fn scale(window: HWND) -> i32 {
-    unsafe { GetDpiForWindow(window).max(96) as i32 }
+    let panel = SETTINGS.with(|state| state.borrow().as_ref().map_or(window, |state| state.window));
+    unsafe {
+        let dpi = GetDpiForWindow(panel).max(96) as i32;
+        let mut bounds: RECT = zeroed();
+        GetClientRect(panel, &mut bounds);
+        if bounds.right > 0 && bounds.bottom > 0 {
+            dpi.min(bounds.right * 96 / 680)
+                .min(bounds.bottom * 96 / 460)
+                .max(1)
+        } else {
+            dpi
+        }
+    }
 }
 
 unsafe fn child(
@@ -561,6 +575,7 @@ unsafe fn rebuild() -> io::Result<()> {
         let mut state = state.borrow_mut();
         let state = state.as_mut().expect("settings open");
         state.font = font;
+        state.layout_dpi = dpi;
         state.background = background;
         state.surface = surface;
         state.startup = if tab == 0 && tray::can_configure_system() {
@@ -1058,6 +1073,20 @@ unsafe extern "system" fn window_proc(
                 return if section { background } else { surface } as LRESULT;
             }
             DefWindowProcW(window, message, wparam, lparam)
+        }
+        WM_SIZE => {
+            if wparam != SIZE_MINIMIZED as usize {
+                let dpi = scale(window);
+                if SETTINGS.with(|state| {
+                    state
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|state| state.layout_dpi != dpi)
+                }) {
+                    post_refresh();
+                }
+            }
+            0
         }
         WM_ACTIVATE => {
             if wparam & 0xffff == WA_INACTIVE as usize {
