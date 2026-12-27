@@ -3,12 +3,12 @@
 Native Windows preview written in Rust with a Direct2D/DirectWrite timer window
 and Win32 notification-area controls. Solar, Prism and Beam use the same
 light/dark palettes as Luma for macOS, including the timer gradient, Crystal
-dashboard and themed native settings window. Projects, session history and
+dashboard and themed settings in a single desktop window. Projects, session history and
 preferences are stored locally in SQLite.
 
 ## Install
 
-Windows 0.1.0 is an unsigned x64 preview for Windows 10 version 2004 and later.
+The published Windows 0.1.0 release is an unsigned x64 preview for Windows 10 version 2004 and later. The 0.1.1 development build introduces the unified desktop window.
 Windows versions have separate `windows-v*` tags on the [GitHub releases page](https://github.com/ch3rusha/luma/releases).
 Run the Setup executable for a per-user installation with a Start menu shortcut
 and optional desktop shortcut, or extract the portable ZIP and run `Luma.exe`.
@@ -23,7 +23,7 @@ From the repository root in PowerShell 7:
 ./windows/scripts/build-release.ps1 -OutputDirectory dist
 ```
 
-The script runs tests and verifies the native executable and portable ZIP,
+The script runs tests and verifies the native executable, single-window page navigation, rendering, minimize/restore and portable ZIP,
 then writes the installer, ZIP and SHA-256 checksums. On a clean Windows CI
 machine, `-VerifyInstaller` also checks installation and uninstallation.
 Pushing a `windows-v*` tag matching the Cargo version prepares a draft prerelease.
@@ -39,12 +39,17 @@ cargo build --release
 .\target\release\luma-windows.exe
 ```
 
-Find Luma in the notification area (including its overflow menu). Left-click
-its icon to open the timer window. Right-click for the native menu with the
-remaining time, Open Luma, project selection, Analytics, History, Settings,
-Start/Pause/Resume,
-Reset, Skip, interval selection and Quit. The window and tray share one timer.
-Closing the window returns to the
+Launching Luma from the Start menu, Explorer or the installer immediately opens
+the compact timer and shows Luma in the Windows taskbar. The top-right icons
+open Crystal, History and Settings inside the same window. The workspace
+navigation returns to the timer or switches between sections; Ctrl+1 through
+Ctrl+4 also navigate the four pages. The compact timer and larger workspace
+share the same running session.
+
+The notification-area icon remains available for background use and quick
+controls. Left-click it to return to the timer, or right-click for the timer
+menu and Quit. Closing the window returns to the tray; minimizing it keeps
+Luma in the taskbar. Only automatic launch at sign-in starts quietly in the
 tray. The initial intervals are 25/5/15 minutes, with a long break after four
 completed focus sessions. Suspension pauses an active interval.
 
@@ -103,7 +108,7 @@ The dashboard fetches the bounded union of the displayed period and the
 selected calendar year from SQLite. Changing filters and periods inside that
 range reuses the cached segments. A saved focus segment or project change
 refreshes an open dashboard; painting and hovering do not query SQLite.
-Closing or minimizing the dashboard releases its graphics and report cache.
+Leaving the dashboard or minimizing the workspace releases its graphics and report cache.
 The dashboard supports D/W/M/Y for periods, Left/Right for date navigation,
 Home for Today, and F5 to refresh.
 
@@ -147,7 +152,7 @@ from a monotonic clock when opening the menu or displaying the timer.
 The tray tooltip describes the running phase, and the menu displays a snapshot
 of the countdown. The main window creates its graphics resources on demand,
 reuses its brushes, text formats and vector icons, and refreshes once per second
-while visible and running. Closing or minimizing the window releases its
+while visible and running. Leaving the timer page, closing or minimizing the window releases its
 render target and stops the display timer. One SQLite connection is open
 while the process runs; projects load at startup, history queries run when
 the history window opens or saved records change, and no background writer

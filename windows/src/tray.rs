@@ -1,4 +1,5 @@
 use crate::ui::tr;
+use crate::workspace::{self, Page};
 use luma_windows::analytics::{AnalyticsSegment, Range};
 use luma_windows::controller::Controller;
 use luma_windows::preferences::{Notifications, Preferences, Shortcut, ShortcutAction};
@@ -73,6 +74,7 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static TRAY_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static TRAY_AVAILABLE: Cell<bool> = const { Cell::new(false) };
     static TRAY_ICON: Cell<Option<(u32,u32,HICON)>> = const { Cell::new(None) };
 }
 
@@ -250,16 +252,16 @@ pub fn run() -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         TRAY_WINDOW.with(|handle| handle.set(window));
-        if !update_icon(window, NIM_ADD) {
-            DestroyWindow(window);
-            return Err(io::Error::other("Could not create Luma's tray icon."));
-        }
+        update_icon(window, NIM_ADD);
         if !benchmark {
             crate::hotkeys::configure(window, &preferences().shortcuts);
         }
         schedule_completion(window);
-        if benchmark_window {
-            open_window();
+        if benchmark_window || (!benchmark && (!autostart || !has_tray_icon())) {
+            if let Err(error) = workspace::show(Page::Timer) {
+                DestroyWindow(window);
+                return Err(error);
+            }
         }
         if benchmark_analytics {
             perform(Action::Analytics);
@@ -277,11 +279,12 @@ pub fn run() -> io::Result<()> {
                 }
                 0 => return Ok(()),
                 _ => {
-                    if !crate::projects::handle_message(&mut message) {
-                        if !crate::settings::handle_message(&mut message) {
-                            TranslateMessage(&message);
-                            DispatchMessageW(&message);
-                        }
+                    if !crate::projects::handle_message(&mut message)
+                        && !workspace::handle_message(&mut message)
+                        && !crate::settings::handle_message(&mut message)
+                    {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
                     }
                 }
             }
@@ -364,7 +367,7 @@ fn seed_analytics_benchmark(store: &mut Store) -> StorageResult<()> {
     Ok(())
 }
 
-/// Headless smoke check for the packaged native executable. The fixture never
+/// Smoke check for the packaged native executable. The fixture never
 /// accesses the user's personal database or modifies Windows settings.
 pub fn verify_release() -> StorageResult<()> {
     crate::system::verify_resources()?;
@@ -409,6 +412,20 @@ pub fn verify_release() -> StorageResult<()> {
     {
         return Err(io::Error::other("Timer and SQLite verification failed").into());
     }
+    crate::ui::apply(controller.preferences());
+    APP.with(|app| {
+        *app.borrow_mut() = Some(App {
+            origin: Instant::now(),
+            controller,
+            benchmark: true,
+        });
+    });
+    let result = workspace::verify();
+    workspace::close();
+    APP.with(|app| {
+        app.borrow_mut().take();
+    });
+    result?;
     Ok(())
 }
 
@@ -461,6 +478,7 @@ unsafe fn update_icon(window: HWND, operation: u32) -> bool {
         }
     }
     let success = Shell_NotifyIconW(operation, &icon) != 0;
+    TRAY_AVAILABLE.with(|available| available.set(operation != NIM_DELETE && success));
     if operation == NIM_DELETE {
         if let Some((_, _, old)) = TRAY_ICON.with(|icon| icon.replace(None)) {
             DestroyIcon(old);
@@ -495,7 +513,10 @@ unsafe fn schedule_completion(window: HWND) {
 
 unsafe fn refresh(window: HWND) {
     schedule_completion(window);
-    update_icon(window, NIM_MODIFY);
+    if !update_icon(window, NIM_MODIFY) {
+        update_icon(window, NIM_ADD);
+    }
+    workspace::refresh();
     crate::window::refresh();
     crate::history::refresh(with_app(|app| app.controller.history_revision()));
     crate::crystal::refresh(analytics_revision());
@@ -516,6 +537,7 @@ pub(crate) fn can_configure_system() -> bool {
 }
 
 fn refresh_appearance() {
+    workspace::appearance_changed();
     crate::window::appearance_changed();
     crate::crystal::appearance_changed();
     crate::history::appearance_changed();
@@ -682,14 +704,14 @@ pub(crate) fn perform(action: Action) {
             if finish_if_due() {
                 refresh_ui();
             }
-            let owner = crate::window::handle();
+            let owner = workspace::handle();
             if !owner.is_null() {
                 crate::projects::show_menu(owner);
             }
             return;
         }
         Action::History => {
-            if let Err(error) = crate::history::show() {
+            if let Err(error) = workspace::show(Page::History) {
                 show_error(&error.to_string());
             }
             return;
@@ -698,13 +720,13 @@ pub(crate) fn perform(action: Action) {
             if finish_if_due() {
                 refresh_ui();
             }
-            if let Err(error) = crate::crystal::show() {
+            if let Err(error) = workspace::show(Page::Analytics) {
                 show_error(&error.to_string());
             }
             return;
         }
         Action::Settings => {
-            if let Err(error) = crate::settings::show() {
+            if let Err(error) = workspace::show(Page::Settings) {
                 show_error(&error.to_string());
             }
             return;
@@ -734,7 +756,7 @@ fn open_window() {
             refresh(window);
         }
     }
-    if let Err(error) = crate::window::show() {
+    if let Err(error) = workspace::show(Page::Timer) {
         show_error(&error.to_string());
     }
 }
@@ -875,6 +897,19 @@ unsafe fn show_menu(window: HWND) {
     perform(action);
 }
 
+pub(crate) fn has_tray_icon() -> bool {
+    TRAY_AVAILABLE.with(Cell::get)
+}
+
+pub(crate) fn request_quit() {
+    let window = TRAY_WINDOW.with(Cell::get);
+    if !window.is_null() {
+        unsafe {
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+    }
+}
+
 fn prepare_to_quit() -> bool {
     let result = change(|controller, now, wall| controller.prepare_to_quit(now, wall));
     refresh_ui();
@@ -956,12 +991,8 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_DESTROY => {
-            crate::settings::close();
+            workspace::close();
             crate::hotkeys::suspend(window);
-            crate::projects::close();
-            crate::history::close();
-            crate::crystal::close();
-            crate::window::close();
             KillTimer(window, COMPLETION_TIMER);
             update_icon(window, NIM_DELETE);
             PostQuitMessage(0);

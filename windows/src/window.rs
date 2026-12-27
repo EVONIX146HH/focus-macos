@@ -6,9 +6,6 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect,
@@ -16,12 +13,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const DISPLAY_TIMER: usize = 1;
-const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 
 #[derive(Default)]
 struct View {
@@ -43,20 +39,8 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
-pub fn show() -> io::Result<()> {
+pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
     unsafe {
-        let existing = WINDOW.with(Cell::get);
-        if !existing.is_null() {
-            if IsIconic(existing) != 0 {
-                ShowWindow(existing, SW_RESTORE);
-            } else {
-                ShowWindow(existing, SW_SHOW);
-            }
-            SetForegroundWindow(existing);
-            refresh();
-            return Ok(());
-        }
-
         let instance = GetModuleHandleW(null());
         let class_name = wide("LumaMainWindow");
         if !REGISTERED.with(Cell::get) {
@@ -74,26 +58,16 @@ pub fn show() -> io::Result<()> {
             REGISTERED.with(|registered| registered.set(true));
         }
 
-        let dpi = GetDpiForSystem().max(96);
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: (510 * dpi / 96) as i32,
-            bottom: (400 * dpi / 96) as i32,
-        };
-        if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, 0, dpi) == 0 {
-            return Err(io::Error::last_os_error());
-        }
         let window = CreateWindowExW(
             0,
             class_name.as_ptr(),
             wide("Luma").as_ptr(),
-            STYLE,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            frame.right - frame.left,
-            frame.bottom - frame.top,
-            null_mut(),
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -102,37 +76,8 @@ pub fn show() -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         WINDOW.with(|handle| handle.set(window));
-        style_caption(window);
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        refresh();
-        Ok(())
+        Ok(window)
     }
-}
-
-unsafe fn style_caption(window: HWND) {
-    let hwnd = windows::Win32::Foundation::HWND(window);
-    let palette = ui::palette();
-    let dark: i32 = i32::from(palette.dark);
-    let caption = ui::colorref(if tray::snapshot().phase == Phase::Focus {
-        palette.timer_focus[0]
-    } else {
-        palette.timer_break[0]
-    });
-    let ink = ui::colorref(palette.ink);
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_USE_IMMERSIVE_DARK_MODE,
-        (&dark as *const i32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_CAPTION_COLOR,
-        (&caption as *const u32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, (&ink as *const u32).cast(), 4);
 }
 
 pub fn appearance_changed() {
@@ -140,17 +85,12 @@ pub fn appearance_changed() {
     refresh();
 }
 
-pub fn close() {
-    let window = WINDOW.with(Cell::get);
-    if !window.is_null() {
-        unsafe {
-            DestroyWindow(window);
-        }
-    }
+pub(crate) fn has_renderer() -> bool {
+    VIEW.with(|view| view.borrow().renderer.is_some())
 }
 
-pub(crate) fn handle() -> HWND {
-    WINDOW.with(Cell::get)
+pub(crate) fn display_timer_active() -> bool {
+    VIEW.with(|view| view.borrow().display_timer)
 }
 
 pub fn refresh() {
@@ -158,13 +98,12 @@ pub fn refresh() {
     if !window.is_null() {
         unsafe {
             refresh_window(window);
-            style_caption(window);
         }
     }
 }
 
 unsafe fn refresh_window(window: HWND) {
-    let visible = IsWindowVisible(window) != 0 && IsIconic(window) == 0;
+    let visible = crate::workspace::visible(window);
     let running = visible && tray::snapshot().state == RunState::Running;
     let active = VIEW.with(|view| view.borrow().display_timer);
     if running && !active {
@@ -357,20 +296,7 @@ unsafe extern "system" fn window_proc(
             refresh_window(window);
             0
         }
-        WM_DPICHANGED => {
-            let frame = &*(lparam as *const RECT);
-            SetWindowPos(
-                window,
-                null_mut(),
-                frame.left,
-                frame.top,
-                frame.right - frame.left,
-                frame.bottom - frame.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            refresh_window(window);
-            0
-        }
+
         WM_MOUSEMOVE => {
             let hit = control_at(window, lparam);
             let (changed, needs_tracking) = VIEW.with(|view| {

@@ -5,9 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-};
 use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetStockObject, GetSysColorBrush, InvalidateRect,
@@ -16,11 +13,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const MORE: usize = 1;
-const STYLE: u32 = WS_OVERLAPPEDWINDOW;
 const PAGE_SIZE: usize = 100;
 
 struct HistoryWindow {
@@ -64,23 +60,8 @@ fn date_text(unix_seconds: f64) -> String {
     }
 }
 
-pub fn show() -> io::Result<()> {
+pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
     unsafe {
-        let existing =
-            HISTORY.with(|history| history.borrow().as_ref().map(|history| history.window));
-        if let Some(window) = existing {
-            ShowWindow(
-                window,
-                if IsIconic(window) != 0 {
-                    SW_RESTORE
-                } else {
-                    SW_SHOW
-                },
-            );
-            SetForegroundWindow(window);
-            refresh(tray::history_revision());
-            return Ok(());
-        }
         let class_name = wide("LumaHistoryWindow");
         let instance = GetModuleHandleW(null());
         if !REGISTERED.with(Cell::get) {
@@ -105,26 +86,17 @@ pub fn show() -> io::Result<()> {
             }
             REGISTERED.with(|registered| registered.set(true));
         }
-        let dpi = GetDpiForSystem().max(96);
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: (650 * dpi / 96) as i32,
-            bottom: (430 * dpi / 96) as i32,
-        };
-        if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, 0, dpi) == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let dpi = GetDpiForWindow(parent).max(96);
         let window = CreateWindowExW(
-            0,
+            WS_EX_CONTROLPARENT,
             class_name.as_ptr(),
-            wide(tr("Luma — History")).as_ptr(),
-            STYLE,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            frame.right - frame.left,
-            frame.bottom - frame.top,
-            null_mut(),
+            wide("Luma — History").as_ptr(),
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -132,29 +104,6 @@ pub fn show() -> io::Result<()> {
         if window.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let native_window = windows::Win32::Foundation::HWND(window);
-        let palette = ui::palette();
-        let dark = i32::from(palette.dark);
-        let caption = colorref(ui::palette().surface);
-        let ink = colorref(ui::palette().ink);
-        let _ = DwmSetWindowAttribute(
-            native_window,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&dark as *const i32).cast(),
-            4,
-        );
-        let _ = DwmSetWindowAttribute(
-            native_window,
-            DWMWA_CAPTION_COLOR,
-            (&caption as *const u32).cast(),
-            4,
-        );
-        let _ = DwmSetWindowAttribute(
-            native_window,
-            DWMWA_TEXT_COLOR,
-            (&ink as *const u32).cast(),
-            4,
-        );
         let summary = CreateWindowExW(
             0,
             wide("STATIC").as_ptr(),
@@ -282,9 +231,7 @@ pub fn show() -> io::Result<()> {
         });
         layout(window);
         reload();
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        Ok(())
+        Ok(window)
     }
 }
 
@@ -467,24 +414,7 @@ pub fn appearance_changed() {
             });
             DeleteObject(old);
         }
-        let hwnd = windows::Win32::Foundation::HWND(window);
-        let dark = i32::from(palette.dark);
-        let caption = colorref(palette.surface);
         let ink = colorref(palette.ink);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&dark as *const i32).cast(),
-            4,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_CAPTION_COLOR,
-            (&caption as *const u32).cast(),
-            4,
-        );
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, (&ink as *const u32).cast(), 4);
-        SetWindowTextW(window, wide(tr("Luma — History")).as_ptr());
         SendMessageW(
             list,
             LVM_SETBKCOLOR,
@@ -518,15 +448,6 @@ pub fn appearance_changed() {
         InvalidateRect(window, null(), 1);
     }
     reload();
-}
-
-pub fn close() {
-    let window = HISTORY.with(|history| history.borrow().as_ref().map(|history| history.window));
-    if let Some(window) = window {
-        unsafe {
-            DestroyWindow(window);
-        }
-    }
 }
 
 unsafe extern "system" fn history_proc(
@@ -563,20 +484,7 @@ unsafe extern "system" fn history_proc(
             layout(window);
             0
         }
-        WM_DPICHANGED => {
-            let frame = &*(lparam as *const RECT);
-            SetWindowPos(
-                window,
-                null_mut(),
-                frame.left,
-                frame.top,
-                frame.right - frame.left,
-                frame.bottom - frame.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            layout(window);
-            0
-        }
+
         WM_COMMAND if wparam & 0xffff == MORE => {
             HISTORY.with(|history| {
                 if let Some(history) = history.borrow_mut().as_mut() {

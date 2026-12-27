@@ -112,7 +112,7 @@ pub fn tr(text: &str) -> &str {
         "This shortcut is unavailable in Windows." => "Это сочетание занято в Windows.",
         "Choose a shortcut with Ctrl, Alt or Win." => "Выберите сочетание с Ctrl, Alt или Win.",
         "Enter 1–180 minutes and 1–20 sessions." => "Введите 1–180 минут и 1–20 сессий.",
-        "Luma starts quietly in the notification area." => "Luma запускается в системном трее.",
+        "Luma opens in the notification area at login." => "При входе в систему Luma запускается в трее.",
         "Test notification sent." => "Тестовое уведомление отправлено.",
         "Could not send notification." => "Не удалось отправить уведомление.",
         "Could not play system sound." => "Не удалось воспроизвести системный звук.",

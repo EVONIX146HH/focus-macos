@@ -12,9 +12,6 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::zeroed;
 use std::ptr::{null, null_mut};
-use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -22,14 +19,13 @@ use windows_sys::Win32::System::SystemServices::SS_NOPREFIX;
 use windows_sys::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON,
 };
-use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU,
     VK_RETURN, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const REFRESH: u32 = WM_APP + 20;
 const TAB: usize = 10;
 const THEME: usize = 100;
@@ -70,21 +66,8 @@ thread_local! {
     static REFRESH_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn show() -> io::Result<()> {
+pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
     unsafe {
-        let existing = SETTINGS.with(|state| state.borrow().as_ref().map(|state| state.window));
-        if let Some(window) = existing {
-            ShowWindow(
-                window,
-                if IsIconic(window) != 0 {
-                    SW_RESTORE
-                } else {
-                    SW_SHOW
-                },
-            );
-            SetForegroundWindow(window);
-            return Ok(());
-        }
         let instance = GetModuleHandleW(null());
         let class_name = wide("LumaSettingsWindow");
         if !REGISTERED.with(Cell::get) {
@@ -101,26 +84,16 @@ pub fn show() -> io::Result<()> {
             }
             REGISTERED.with(|registered| registered.set(true));
         }
-        let dpi = GetDpiForSystem().max(96);
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: (680 * dpi / 96) as i32,
-            bottom: (460 * dpi / 96) as i32,
-        };
-        if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, WS_EX_CONTROLPARENT, dpi) == 0 {
-            return Err(io::Error::last_os_error());
-        }
         let window = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class_name.as_ptr(),
-            wide(tr("Luma — Settings")).as_ptr(),
-            STYLE,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            frame.right - frame.left,
-            frame.bottom - frame.top,
-            null_mut(),
+            wide("Luma — Settings").as_ptr(),
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -145,18 +118,7 @@ pub fn show() -> io::Result<()> {
             DestroyWindow(window);
             return Err(error);
         }
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        Ok(())
-    }
-}
-
-pub fn close() {
-    let window = SETTINGS.with(|state| state.borrow().as_ref().map(|state| state.window));
-    if let Some(window) = window {
-        unsafe {
-            DestroyWindow(window);
-        }
+        Ok(window)
     }
 }
 
@@ -188,7 +150,22 @@ fn notice(text: &str) {
     }
 }
 
-fn cancel_recording() {
+pub(crate) fn recording_active() -> bool {
+    SETTINGS.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .is_some_and(|state| state.recording.is_some())
+    })
+}
+
+pub(crate) fn activated() {
+    if SETTINGS.with(|state| state.borrow().as_ref().is_some_and(|state| state.tab == 0)) {
+        post_refresh();
+    }
+}
+
+pub(crate) fn cancel_recording() {
     let active = SETTINGS.with(|state| {
         state
             .borrow_mut()
@@ -366,7 +343,7 @@ unsafe fn general(window: HWND, startup: Option<Autostart>) -> io::Result<()> {
     )?;
     label(
         window,
-        "Luma starts quietly in the notification area.",
+        "Luma opens in the notification area at login.",
         [36, 389, 610, 24],
         false,
     )?;
@@ -597,24 +574,6 @@ unsafe fn rebuild() -> io::Result<()> {
             DeleteObject(object);
         }
     }
-    let hwnd = windows::Win32::Foundation::HWND(window);
-    let dark = i32::from(palette.dark);
-    let caption = colorref(palette.surface);
-    let ink = colorref(palette.ink);
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_USE_IMMERSIVE_DARK_MODE,
-        (&dark as *const i32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_CAPTION_COLOR,
-        (&caption as *const u32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, (&ink as *const u32).cast(), 4);
-    SetWindowTextW(window, wide(tr("Luma — Settings")).as_ptr());
     for (index, title) in ["General", "Timer", "Notifications", "Shortcuts"]
         .into_iter()
         .enumerate()
@@ -1110,20 +1069,7 @@ unsafe extern "system" fn window_proc(
             }
             DefWindowProcW(window, message, wparam, lparam)
         }
-        WM_DPICHANGED => {
-            let bounds = &*(lparam as *const RECT);
-            SetWindowPos(
-                window,
-                null_mut(),
-                bounds.left,
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            post_refresh();
-            0
-        }
+
         WM_DESTROY => {
             REFRESH_PENDING.with(|pending| pending.set(false));
             let state = SETTINGS.with(|state| state.borrow_mut().take());

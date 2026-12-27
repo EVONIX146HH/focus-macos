@@ -7,9 +7,6 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect,
@@ -18,13 +15,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_F5, VK_HOME, VK_LEFT, VK_RIGHT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-const STYLE: u32 = WS_OVERLAPPEDWINDOW;
 
 struct Dashboard {
     window: HWND,
@@ -41,27 +36,8 @@ thread_local! {
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn show() -> io::Result<()> {
+pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
     unsafe {
-        let existing = DASHBOARD.with(|dashboard| {
-            dashboard
-                .borrow()
-                .as_ref()
-                .map(|dashboard| dashboard.window)
-        });
-        if let Some(window) = existing {
-            ShowWindow(
-                window,
-                if IsIconic(window) != 0 {
-                    SW_RESTORE
-                } else {
-                    SW_SHOW
-                },
-            );
-            SetForegroundWindow(window);
-            reload(false);
-            return Ok(());
-        }
         let instance = GetModuleHandleW(null());
         let class_name = wide("LumaCrystalWindow");
         if !REGISTERED.with(Cell::get) {
@@ -78,26 +54,16 @@ pub fn show() -> io::Result<()> {
             }
             REGISTERED.with(|registered| registered.set(true));
         }
-        let dpi = GetDpiForSystem().max(96);
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: (950 * dpi / 96) as i32,
-            bottom: (640 * dpi / 96) as i32,
-        };
-        if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, 0, dpi) == 0 {
-            return Err(io::Error::last_os_error());
-        }
         let window = CreateWindowExW(
             0,
             class_name.as_ptr(),
-            wide(tr("Luma — Analytics")).as_ptr(),
-            STYLE,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            frame.right - frame.left,
-            frame.bottom - frame.top,
-            null_mut(),
+            wide("Luma — Analytics").as_ptr(),
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -105,7 +71,6 @@ pub fn show() -> io::Result<()> {
         if window.is_null() {
             return Err(io::Error::last_os_error());
         }
-        style_caption(window);
         DASHBOARD.with(|dashboard| {
             *dashboard.borrow_mut() = Some(Dashboard {
                 window,
@@ -118,32 +83,8 @@ pub fn show() -> io::Result<()> {
             })
         });
         reload(true);
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        Ok(())
+        Ok(window)
     }
-}
-
-unsafe fn style_caption(window: HWND) {
-    let hwnd = windows::Win32::Foundation::HWND(window);
-    let palette = ui::palette();
-    let dark = i32::from(palette.dark);
-    let caption = ui::colorref(palette.surface);
-    let ink = ui::colorref(palette.ink);
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_USE_IMMERSIVE_DARK_MODE,
-        (&dark as *const i32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_CAPTION_COLOR,
-        (&caption as *const u32).cast(),
-        4,
-    );
-    let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, (&ink as *const u32).cast(), 4);
-    SetWindowTextW(window, wide(tr("Luma — Analytics")).as_ptr());
 }
 
 pub fn appearance_changed() {
@@ -155,24 +96,18 @@ pub fn appearance_changed() {
     });
     if let Some(window) = window {
         unsafe {
-            style_caption(window);
             InvalidateRect(window, null(), 0);
         }
     }
 }
 
-pub fn close() {
-    let window = DASHBOARD.with(|dashboard| {
+pub(crate) fn has_renderer() -> bool {
+    DASHBOARD.with(|dashboard| {
         dashboard
             .borrow()
             .as_ref()
-            .map(|dashboard| dashboard.window)
-    });
-    if let Some(window) = window {
-        unsafe {
-            DestroyWindow(window);
-        }
-    }
+            .is_some_and(|state| state.renderer.is_some())
+    })
 }
 
 /// Refresh only a visible dashboard whose source data or local date changed.
@@ -186,7 +121,7 @@ pub fn refresh(revision: u64) {
     let Some((window, loaded_revision, loaded_date)) = active else {
         return;
     };
-    if (unsafe { IsWindowVisible(window) != 0 && IsIconic(window) == 0 })
+    if crate::workspace::visible(window)
         && (loaded_revision != Some(revision) || loaded_date != Local::now().date_naive())
     {
         reload(false);
@@ -429,20 +364,6 @@ unsafe extern "system" fn window_proc(
             paint(window);
             0
         }
-        WM_GETMINMAXINFO => {
-            let dpi = GetDpiForWindow(window).max(96);
-            let mut bounds = RECT {
-                left: 0,
-                top: 0,
-                right: (820 * dpi / 96) as i32,
-                bottom: (560 * dpi / 96) as i32,
-            };
-            AdjustWindowRectExForDpi(&mut bounds, STYLE, 0, 0, dpi);
-            let info = &mut *(lparam as *mut MINMAXINFO);
-            info.ptMinTrackSize.x = bounds.right - bounds.left;
-            info.ptMinTrackSize.y = bounds.bottom - bounds.top;
-            0
-        }
         WM_SIZE => {
             if wparam == SIZE_MINIMIZED as usize {
                 DASHBOARD.with(|dashboard| {
@@ -468,26 +389,13 @@ unsafe extern "system" fn window_proc(
             }
             0
         }
-        WM_DPICHANGED => {
-            let bounds = &*(lparam as *const RECT);
-            SetWindowPos(
-                window,
-                null_mut(),
-                bounds.left,
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            InvalidateRect(window, null(), 0);
-            0
-        }
+
         WM_ACTIVATE if wparam & 0xffff != WA_INACTIVE as usize => {
             refresh(tray::analytics_revision());
             DefWindowProcW(window, message, wparam, lparam)
         }
         WM_TIMECHANGE => {
-            if IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
+            if crate::workspace::visible(window) {
                 reload(true);
             } else {
                 DASHBOARD.with(|dashboard| {
@@ -539,6 +447,7 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_LBUTTONUP => {
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(window);
             if let Some(hit) = mouse_hit(window, lparam) {
                 activate(hit);
             }
