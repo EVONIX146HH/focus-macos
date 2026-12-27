@@ -8,8 +8,11 @@ preferences are stored locally in SQLite.
 
 ## Install
 
-The published Windows 0.1.0 release is an unsigned x64 preview for Windows 10 version 2004 and later. The 0.1.1 development build introduces the unified desktop window.
-Windows versions have separate `windows-v*` tags on the [GitHub releases page](https://github.com/ch3rusha/luma/releases).
+The [Windows 0.1.1 preview](https://github.com/ch3rusha/luma/releases/tag/windows-v0.1.1) is an unsigned x64 release for Windows 10 version 2004 and later, with a unified desktop window.
+
+- [Download the x64 installer (EXE)](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64-Setup.exe)
+- [Download the x64 portable ZIP](https://github.com/ch3rusha/luma/releases/download/windows-v0.1.1/Luma-0.1.1-Windows-x64.zip)
+
 Run the Setup executable for a per-user installation with a Start menu shortcut
 and optional desktop shortcut, or extract the portable ZIP and run `Luma.exe`.
 Uninstalling preserves the local database and preferences.
