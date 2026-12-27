@@ -177,7 +177,7 @@ try {
 Luma $version for Windows x64
 
 Run Luma.exe on Windows 10 version 2004 or later. Luma opens the desktop timer.
-Use the top icons to access analytics, history and settings in the same window.
+Use the top icons to access analytics, history and settings in a separate workspace while keeping the timer open.
 The notification-area icon offers background controls and access to the timer.
 Projects, history and preferences are saved in %LOCALAPPDATA%\Luma\focus.sqlite3.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding utf8

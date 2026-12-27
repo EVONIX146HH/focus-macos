@@ -43,6 +43,89 @@ pub fn russian() -> bool {
 pub fn colorref(rgb: u32) -> u32 {
     ((rgb & 255) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 255)
 }
+
+/// Paint a smooth, DPI-sized rounded surface into a native control's DC.
+pub unsafe fn rounded_box(
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    bounds: windows_sys::Win32::Foundation::RECT,
+    fill: u32,
+    border: u32,
+    diameter: i32,
+) {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Graphics::{Gdi::*, GdiPlus::*};
+    struct GdiPlus(usize);
+    impl Drop for GdiPlus {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe { GdiplusShutdown(self.0) }
+            }
+        }
+    }
+    thread_local! {
+        static GRAPHICS: GdiPlus = unsafe {
+            let mut token = 0;
+            let input = GdiplusStartupInput {
+                GdiplusVersion: 1,
+                DebugEventCallback: 0,
+                SuppressBackgroundThread: 0,
+                SuppressExternalCodecs: 1,
+            };
+            GdiplusStartup(&mut token, &input, null_mut());
+            GdiPlus(token)
+        };
+    }
+    let mut graphics = null_mut();
+    let mut path = null_mut();
+    let mut brush = null_mut();
+    let mut pen = null_mut();
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    if width <= 1 || height <= 1 {
+        return;
+    }
+    let size = diameter.max(1).min(width - 1).min(height - 1) as f32;
+    let (left, top, right, bottom) = (
+        bounds.left as f32 + 0.5,
+        bounds.top as f32 + 0.5,
+        bounds.right as f32 - 0.5,
+        bounds.bottom as f32 - 0.5,
+    );
+    let available = GRAPHICS.with(|graphics| graphics.0 != 0);
+    if available
+        && GdipCreateFromHDC(dc, &mut graphics) == Ok
+        && GdipCreatePath(FillModeAlternate, &mut path) == Ok
+        && GdipCreateSolidFill(0xff000000 | fill, &mut brush) == Ok
+        && GdipCreatePen1(0xff000000 | border, 1.0, UnitPixel, &mut pen) == Ok
+    {
+        GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias8x8);
+        GdipAddPathArc(path, left, top, size, size, 180.0, 90.0);
+        GdipAddPathArc(path, right - size, top, size, size, 270.0, 90.0);
+        GdipAddPathArc(path, right - size, bottom - size, size, size, 0.0, 90.0);
+        GdipAddPathArc(path, left, bottom - size, size, size, 90.0, 90.0);
+        GdipClosePathFigure(path);
+        GdipFillPath(graphics, brush.cast(), path);
+        if fill != border {
+            GdipDrawPath(graphics, pen, path);
+        }
+    } else {
+        let fallback = CreateSolidBrush(colorref(fill));
+        FillRect(dc, &bounds, fallback);
+        DeleteObject(fallback);
+    }
+    if !pen.is_null() {
+        GdipDeletePen(pen);
+    }
+    if !brush.is_null() {
+        GdipDeleteBrush(brush.cast());
+    }
+    if !path.is_null() {
+        GdipDeletePath(path);
+    }
+    if !graphics.is_null() {
+        GdipDeleteGraphics(graphics);
+    }
+}
 pub fn global_modifier_pressed() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
@@ -73,6 +156,7 @@ pub fn tr(text: &str) -> &str {
         "Started" => "Начало", "Focus time" => "Время фокуса", "Status" => "Статус",
         "Completed" => "Завершена", "Ended early" => "Прервана", "Load more" => "Загрузить ещё",
         "No recorded focus sessions yet." => "Пока нет сохранённых сессий.",
+        "Finished focus sessions will appear here." => "Здесь будут отображаться завершённые и прерванные сессии фокуса.",
         "Could not load history." => "Не удалось загрузить историю.", "Retry" => "Повторить",
         "Retry save" => "Повторить", "Retry saving checkpoint" => "Повторить сохранение",
         "Luma — Retry saving the timer checkpoint" => "Luma — повторите сохранение",

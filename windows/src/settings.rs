@@ -35,6 +35,7 @@ const STARTUP: usize = 130;
 const INTERVAL: usize = 200;
 const APPLY: usize = 204;
 const DEFAULTS: usize = 205;
+const STEP: usize = 210;
 const NOTIFY: usize = 300;
 const NOTIFY_FOCUS: usize = 301;
 const NOTIFY_BREAK: usize = 302;
@@ -291,18 +292,27 @@ unsafe fn numbers(
     value: u32,
     unit: bool,
 ) -> io::Result<()> {
-    label(window, title, [36, y + 5, 430, 23], false)?;
-    child(
+    label(window, title, [36, y + 5, 420, 23], false)?;
+    let edit = child(
         window,
         "EDIT",
         &value.to_string(),
-        WS_TABSTOP | ES_NUMBER as u32 | ES_RIGHT as u32,
-        WS_EX_CLIENTEDGE,
+        WS_TABSTOP | ES_NUMBER as u32 | ES_CENTER as u32 | ES_AUTOHSCROLL as u32,
+        0,
         id,
-        [486, y, 82, 30],
+        [500, y + 6, 43, 22],
     )?;
+    SendMessageW(
+        edit,
+        windows_sys::Win32::UI::Controls::EM_SETLIMITTEXT,
+        3,
+        0,
+    );
+    let step = STEP + (id - INTERVAL) * 2;
+    button(window, "−", step, [464, y, 32, 34], true)?;
+    button(window, "+", step + 1, [547, y, 32, 34], true)?;
     if unit {
-        label(window, "Minutes", [578, y + 5, 65, 23], false)?;
+        label(window, "Minutes", [590, y + 7, 65, 23], false)?;
     }
     Ok(())
 }
@@ -649,6 +659,38 @@ unsafe fn number(window: HWND, id: usize) -> Option<u32> {
         .ok()
 }
 
+pub(crate) fn verify_interval_controls(window: HWND) -> io::Result<()> {
+    unsafe {
+        command(window, TAB + 1);
+        rebuild()?;
+        for (index, maximum) in [180, 180, 180, 20].into_iter().enumerate() {
+            let field = INTERVAL + index;
+            let edit = GetDlgItem(window, field as i32);
+            if edit.is_null()
+                || GetWindowLongPtrW(edit, GWL_EXSTYLE) & WS_EX_CLIENTEDGE as isize != 0
+            {
+                return Err(io::Error::other("Interval field was not created correctly"));
+            }
+            for (value, step, expected) in [
+                (1, 0, 1),
+                (1, 1, 2),
+                (maximum, 1, maximum),
+                (maximum, 0, maximum - 1),
+            ] {
+                SetWindowTextW(edit, wide(&value.to_string()).as_ptr());
+                SendMessageW(window, WM_COMMAND, STEP + index * 2 + step, 0);
+                if number(window, field) != Some(expected) {
+                    return Err(io::Error::other(
+                        "Interval stepper did not respect its bounds",
+                    ));
+                }
+            }
+        }
+        rebuild()?;
+        Ok(())
+    }
+}
+
 unsafe fn command(window: HWND, id: usize) {
     let prefs = tray::preferences();
     match id {
@@ -703,6 +745,21 @@ unsafe fn command(window: HWND, id: usize) {
             });
         }
         DEFAULTS => update(prefs, |p| p.intervals = Intervals::default()),
+        STEP..=217 => {
+            let index = (id - STEP) / 2;
+            let field = INTERVAL + index;
+            let maximum = if index == 3 { 20 } else { 180 };
+            let current = number(window, field).unwrap_or(1).clamp(1, maximum);
+            let next = if id % 2 == 0 {
+                current.saturating_sub(1).max(1)
+            } else {
+                (current + 1).min(maximum)
+            };
+            SetWindowTextW(
+                GetDlgItem(window, field as i32),
+                wide(&next.to_string()).as_ptr(),
+            );
+        }
         NOTIFY => update(prefs, |p| {
             p.notifications.enabled = !p.notifications.enabled
         }),
@@ -834,23 +891,7 @@ fn mix(a: u32, b: u32, percent: u32) -> u32 {
     channel(16) << 16 | channel(8) << 8 | channel(0)
 }
 unsafe fn rounded_box(dc: HDC, bounds: RECT, fill: u32, border: u32, radius: i32) {
-    let brush = CreateSolidBrush(colorref(fill));
-    let pen = CreatePen(PS_SOLID, 1, colorref(border));
-    let old_brush = SelectObject(dc, brush);
-    let old_pen = SelectObject(dc, pen);
-    RoundRect(
-        dc,
-        bounds.left,
-        bounds.top,
-        bounds.right,
-        bounds.bottom,
-        radius,
-        radius,
-    );
-    SelectObject(dc, old_brush);
-    SelectObject(dc, old_pen);
-    DeleteObject(brush);
-    DeleteObject(pen);
+    ui::rounded_box(dc, bounds, fill, border, radius);
 }
 unsafe fn paint(window: HWND) {
     let mut paint: PAINTSTRUCT = zeroed();
@@ -889,6 +930,24 @@ unsafe fn paint(window: HWND) {
                 palette.border,
                 16 * dpi / 96,
             );
+        }
+        if tab == 1 {
+            for y in [96, 144, 192, 279] {
+                let [left, top, right, bottom] =
+                    [498, y + 2, 545, y + 32].map(|value| value * dpi / 96);
+                rounded_box(
+                    dc,
+                    RECT {
+                        left,
+                        top,
+                        right,
+                        bottom,
+                    },
+                    palette.background,
+                    palette.border,
+                    10 * dpi / 96,
+                );
+            }
         }
     }
     EndPaint(window, &paint);
@@ -1053,7 +1112,8 @@ unsafe extern "system" fn window_proc(
                     .map(|state| (state.background, state.surface))
             });
             if let Some((background, surface)) = brushes {
-                let section = id == SECTION || id == NOTICE;
+                let section =
+                    id == SECTION || id == NOTICE || (INTERVAL..INTERVAL + 4).contains(&id);
                 SetTextColor(
                     wparam as HDC,
                     colorref(if id == NOTICE {

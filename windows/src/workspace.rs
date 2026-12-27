@@ -1,4 +1,4 @@
-//! The single taskbar window. Only the selected page owns controls and render resources.
+//! Independent timer and auxiliary workspace windows sharing one controller.
 use crate::tray::{self, wide, Action};
 use crate::ui::{self, tr};
 use luma_windows::timer::Phase;
@@ -59,24 +59,49 @@ impl Page {
 }
 
 thread_local! {
+    static TIMER_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static TIMER_CHILD: Cell<HWND> = const { Cell::new(null_mut()) };
     static WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CHILD: Cell<HWND> = const { Cell::new(null_mut()) };
     static NAV: Cell<[HWND; 4]> = const { Cell::new([null_mut(); 4]) };
-    static PAGE: Cell<Page> = const { Cell::new(Page::Timer) };
+    static PAGE: Cell<Page> = const { Cell::new(Page::Analytics) };
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn handle() -> HWND {
+    TIMER_WINDOW.with(Cell::get)
+}
+
+fn auxiliary() -> HWND {
     WINDOW.with(Cell::get)
+}
+
+fn is_timer(window: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) == 1 }
+}
+
+fn page_for(window: HWND) -> Page {
+    if is_timer(window) {
+        Page::Timer
+    } else {
+        PAGE.with(Cell::get)
+    }
+}
+
+fn child_for(window: HWND) -> HWND {
+    if is_timer(window) {
+        TIMER_CHILD.with(Cell::get)
+    } else {
+        CHILD.with(Cell::get)
+    }
 }
 
 pub fn visible(window: HWND) -> bool {
     unsafe {
-        let parent = handle();
+        let parent = GetParent(window);
         !parent.is_null() && IsWindowVisible(window) != 0 && IsIconic(parent) == 0
     }
 }
-
 fn scale(window: HWND) -> i32 {
     unsafe { GetDpiForWindow(window).max(96) as i32 }
 }
@@ -98,7 +123,12 @@ unsafe fn resize_for_page(window: HWND, page: Page, initial: bool) {
         ShowWindow(window, SW_RESTORE);
     }
     let (width, height) = outer_size(page.size(), GetDpiForWindow(window).max(96));
-    let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    let timer = handle();
+    let beside_timer = initial && page != Page::Timer && !timer.is_null() && IsIconic(timer) == 0;
+    let monitor = MonitorFromWindow(
+        if beside_timer { timer } else { window },
+        MONITOR_DEFAULTTONEAREST,
+    );
     let mut monitor_info: MONITORINFO = zeroed();
     monitor_info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     let mut current: RECT = zeroed();
@@ -115,6 +145,79 @@ unsafe fn resize_for_page(window: HWND, page: Page, initial: bool) {
         if initial {
             x = (work.left + work.right - width) / 2;
             y = (work.top + work.bottom - height) / 2;
+            if beside_timer {
+                let mut timer_bounds: RECT = zeroed();
+                GetWindowRect(timer, &mut timer_bounds);
+                let mut timer_width = timer_bounds.right - timer_bounds.left;
+                let timer_height = timer_bounds.bottom - timer_bounds.top;
+                let gap = 12 * scale(window) / 96;
+                let available = work.right - work.left;
+                let (workspace_min, _) =
+                    outer_size(page.minimum(), GetDpiForWindow(window).max(96));
+                let (timer_min, _) =
+                    outer_size(Page::Timer.minimum(), GetDpiForWindow(timer).max(96));
+                if IsZoomed(timer) == 0 && timer_min + gap + workspace_min <= available {
+                    timer_width = timer_width
+                        .min(available - gap - workspace_min)
+                        .max(timer_min);
+                    width = width.min(available - gap - timer_width).max(workspace_min);
+                    if timer_width != timer_bounds.right - timer_bounds.left {
+                        SetWindowPos(
+                            timer,
+                            null_mut(),
+                            timer_bounds.left,
+                            timer_bounds.top,
+                            timer_width,
+                            timer_height,
+                            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                        GetWindowRect(timer, &mut timer_bounds);
+                    }
+                }
+                if timer_bounds.right + gap + width <= work.right {
+                    x = timer_bounds.right + gap;
+                } else if timer_bounds.left - gap - width >= work.left {
+                    x = timer_bounds.left - gap - width;
+                } else if timer_width + gap + width <= work.right - work.left {
+                    x = work.right - width;
+                    SetWindowPos(
+                        timer,
+                        null_mut(),
+                        x - gap - timer_width,
+                        timer_bounds.top,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                } else if timer_height + gap + height <= work.bottom - work.top
+                    && IsZoomed(timer) == 0
+                {
+                    y = work.bottom - height;
+                    SetWindowPos(
+                        timer,
+                        null_mut(),
+                        timer_bounds.left,
+                        y - gap - timer_height,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                } else {
+                    // Keep the timer reachable even on compact displays.
+                    x = work.right - width;
+                    if timer_bounds.left >= x && IsZoomed(timer) == 0 {
+                        SetWindowPos(
+                            timer,
+                            null_mut(),
+                            work.left,
+                            timer_bounds.top,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+            }
         } else {
             x = x.clamp(work.left, (work.right - width).max(work.left));
             y = y.clamp(work.top, (work.bottom - height).max(work.top));
@@ -153,13 +256,20 @@ unsafe fn layout(window: HWND) {
     if IsIconic(window) != 0 {
         return;
     }
-    let page = PAGE.with(Cell::get);
+    let page = page_for(window);
     let mut client: RECT = zeroed();
     GetClientRect(window, &mut client);
     let dpi = scale(window);
     let button_width = (135 * dpi / 96).min((client.right - 32 * dpi / 96).max(4) / 4);
     let start = (client.right - button_width * 3) / 2;
-    for (index, button) in NAV.with(Cell::get).into_iter().enumerate() {
+    for (index, button) in (if is_timer(window) {
+        [null_mut(); 4]
+    } else {
+        NAV.with(Cell::get)
+    })
+    .into_iter()
+    .enumerate()
+    {
         if !button.is_null() {
             MoveWindow(
                 button,
@@ -188,7 +298,7 @@ unsafe fn layout(window: HWND) {
             );
         }
     }
-    let child = CHILD.with(Cell::get);
+    let child = child_for(window);
     if !child.is_null() {
         let bounds = page_bounds(window, page);
         MoveWindow(
@@ -206,7 +316,7 @@ unsafe fn layout(window: HWND) {
 unsafe fn caption(window: HWND) {
     let palette = ui::palette();
     let dark = i32::from(palette.dark);
-    let color = ui::colorref(if PAGE.with(Cell::get) == Page::Timer {
+    let color = ui::colorref(if is_timer(window) {
         if tray::snapshot().phase == Phase::Focus {
             palette.timer_focus[0]
         } else {
@@ -248,7 +358,12 @@ unsafe fn create_window(page: Page) -> io::Result<HWND> {
     let window = CreateWindowExW(
         WS_EX_APPWINDOW,
         class_name.as_ptr(),
-        wide("Luma").as_ptr(),
+        wide(if page == Page::Timer {
+            "Luma"
+        } else {
+            tr("Luma — Analytics")
+        })
+        .as_ptr(),
         STYLE,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
@@ -257,10 +372,18 @@ unsafe fn create_window(page: Page) -> io::Result<HWND> {
         null_mut(),
         null_mut(),
         instance,
-        null(),
+        if page == Page::Timer {
+            1usize as *const _
+        } else {
+            null()
+        },
     );
     if window.is_null() {
         return Err(io::Error::last_os_error());
+    }
+    if page == Page::Timer {
+        TIMER_WINDOW.with(|handle| handle.set(window));
+        return Ok(window);
     }
     WINDOW.with(|handle| handle.set(window));
     let mut buttons = [null_mut(); 4];
@@ -290,9 +413,13 @@ unsafe fn create_window(page: Page) -> io::Result<HWND> {
 
 pub fn show(page: Page) -> io::Result<()> {
     unsafe {
-        let mut window = handle();
+        let timer = page == Page::Timer;
+        let mut window = if timer { handle() } else { auxiliary() };
         let fresh = window.is_null();
         if fresh {
+            if !timer {
+                PAGE.with(|current| current.set(page));
+            }
             window = create_window(page)?;
         }
         if IsWindowEnabled(window) == 0 {
@@ -301,13 +428,19 @@ pub fn show(page: Page) -> io::Result<()> {
         if IsIconic(window) != 0 {
             ShowWindow(window, SW_RESTORE);
         }
-        let previous = PAGE.with(Cell::get);
-        if fresh || previous != page || CHILD.with(Cell::get).is_null() {
-            let old = CHILD.with(|child| child.replace(null_mut()));
+        let previous = page_for(window);
+        if fresh || previous != page || child_for(window).is_null() {
+            let old = if timer {
+                TIMER_CHILD.with(|child| child.replace(null_mut()))
+            } else {
+                CHILD.with(|child| child.replace(null_mut()))
+            };
             if !old.is_null() {
                 DestroyWindow(old);
             }
-            PAGE.with(|current| current.set(page));
+            if !timer {
+                PAGE.with(|current| current.set(page));
+            }
             if fresh || (previous == Page::Timer) != (page == Page::Timer) {
                 resize_for_page(window, page, fresh);
             }
@@ -325,14 +458,24 @@ pub fn show(page: Page) -> io::Result<()> {
                     return Err(error);
                 }
             };
-            CHILD.with(|current| current.set(child));
+            if timer {
+                TIMER_CHILD.with(|current| current.set(child));
+            } else {
+                CHILD.with(|current| current.set(child));
+            }
             ShowWindow(child, SW_SHOW);
         }
         layout(window);
         caption(window);
+        if !timer {
+            SetWindowTextW(
+                window,
+                wide(&format!("Luma — {}", tr(page.title()))).as_ptr(),
+            );
+        }
         ShowWindow(window, SW_SHOW);
         SetForegroundWindow(window);
-        SetFocus(CHILD.with(Cell::get));
+        SetFocus(child_for(window));
         crate::window::refresh();
         crate::crystal::refresh(tray::analytics_revision());
         crate::history::refresh(tray::history_revision());
@@ -350,103 +493,120 @@ pub fn refresh() {
 }
 
 pub fn appearance_changed() {
-    let window = handle();
-    if !window.is_null() {
-        unsafe {
+    unsafe {
+        for window in [handle(), auxiliary()] {
+            if window.is_null() {
+                continue;
+            }
             caption(window);
+            InvalidateRect(window, null(), 1);
+        }
+        if !auxiliary().is_null() {
+            SetWindowTextW(
+                auxiliary(),
+                wide(&format!("Luma — {}", tr(PAGE.with(Cell::get).title()))).as_ptr(),
+            );
             for (page, button) in Page::ALL.into_iter().zip(NAV.with(Cell::get)) {
                 SetWindowTextW(button, wide(tr(page.title())).as_ptr());
                 InvalidateRect(button, null(), 1);
             }
-            InvalidateRect(window, null(), 1);
         }
     }
 }
-
 /// Exercises actual Win32 page creation, painting, navigation and cleanup with
 /// the isolated release-check controller, never the user's settings or database.
 pub(crate) fn verify() -> io::Result<()> {
     show(Page::Timer)?;
-    let root = handle();
-    let mut previous: HWND = null_mut();
+    let timer = handle();
+    let timer_child = child_for(timer);
     tray::perform(Action::Toggle);
     crate::window::refresh();
-    let pages = [
-        Page::Timer,
+    show(Page::Analytics)?;
+    let workspace = auxiliary();
+    let mut previous: HWND = null_mut();
+    for page in [
         Page::Analytics,
         Page::History,
         Page::Settings,
-        Page::Timer,
-    ];
-    for page in pages {
+        Page::Analytics,
+    ] {
         show(page)?;
-        let child = CHILD.with(Cell::get);
+        let child = child_for(workspace);
+        if page == Page::Settings {
+            crate::settings::verify_interval_controls(child)?;
+        } else if page == Page::History {
+            crate::history::verify_populated()?;
+        }
         unsafe {
-            if root != handle()
-                || child.is_null()
-                || GetParent(child) != root
+            if timer == workspace
+                || handle() != timer
+                || auxiliary() != workspace
+                || child_for(timer) != timer_child
+                || !visible(timer_child)
                 || !visible(child)
-                || !GetParent(root).is_null()
-                || GetWindowLongPtrW(root, GWL_EXSTYLE) & WS_EX_APPWINDOW as isize == 0
-                || (!previous.is_null() && IsWindow(previous) != 0)
+                || GetParent(child) != workspace
+                || GetParent(timer_child) != timer
+                || (!previous.is_null() && IsWindow(previous) != 0 && previous != child)
             {
                 return Err(io::Error::other(format!(
-                    "Workspace navigation failed for {page:?}"
+                    "Independent window navigation failed for {page:?}"
                 )));
             }
             InvalidateRect(child, null(), 0);
             UpdateWindow(child);
-            if (page == Page::Timer && !crate::window::has_renderer())
+            InvalidateRect(timer_child, null(), 0);
+            UpdateWindow(timer_child);
+            if !crate::window::has_renderer()
+                || !crate::window::display_timer_active()
                 || (page == Page::Analytics && !crate::crystal::has_renderer())
             {
-                return Err(io::Error::other(format!(
-                    "Native rendering failed for {page:?}"
-                )));
+                return Err(io::Error::other("Native rendering or timer display failed"));
             }
-        }
-        if tray::snapshot().state != luma_windows::timer::RunState::Running {
-            return Err(io::Error::other(
-                "Switching workspace pages interrupted the timer",
-            ));
+            if tray::snapshot().state != luma_windows::timer::RunState::Running {
+                return Err(io::Error::other("Workspace interrupted the timer"));
+            }
         }
         previous = child;
     }
     unsafe {
-        if !crate::window::display_timer_active() {
+        ShowWindow(workspace, SW_MINIMIZE);
+        if !crate::window::display_timer_active() || crate::crystal::has_renderer() {
             return Err(io::Error::other(
-                "The visible timer did not start its display timer",
+                "Minimizing workspace affected timer or retained graphics",
             ));
         }
-        ShowWindow(root, SW_MINIMIZE);
-        if crate::window::display_timer_active() || crate::window::has_renderer() {
+        show(Page::Analytics)?;
+        ShowWindow(timer, SW_MINIMIZE);
+        if crate::window::display_timer_active()
+            || crate::window::has_renderer()
+            || !visible(child_for(workspace))
+        {
             return Err(io::Error::other(
-                "Minimizing the workspace did not release timer resources",
+                "Minimizing timer affected workspace or retained graphics",
             ));
         }
         show(Page::Timer)?;
-        if handle() != root || !crate::window::display_timer_active() {
-            return Err(io::Error::other(
-                "Restoring the workspace did not resume the display timer",
-            ));
+        if !crate::window::display_timer_active() {
+            return Err(io::Error::other("Timer did not resume display"));
         }
-    }
-    close();
-    if !handle().is_null() {
-        return Err(io::Error::other("The workspace window did not close"));
+        DestroyWindow(workspace);
+        if !auxiliary().is_null() || !visible(timer_child) || !crate::window::display_timer_active()
+        {
+            return Err(io::Error::other("Closing workspace affected timer"));
+        }
+        DestroyWindow(timer);
     }
     show(Page::Timer)?;
     if tray::snapshot().state != luma_windows::timer::RunState::Running {
-        return Err(io::Error::other(
-            "Reopening the workspace interrupted the timer",
-        ));
+        return Err(io::Error::other("Reopening timer interrupted the session"));
     }
     close();
     Ok(())
 }
-
 pub fn handle_message(message: &mut MSG) -> bool {
-    let window = handle();
+    let window = unsafe { GetAncestor(message.hwnd, GA_ROOT) };
     if window.is_null()
+        || (window != handle() && window != auxiliary())
         || crate::settings::recording_active()
         || unsafe {
             IsWindowEnabled(window) == 0
@@ -471,10 +631,7 @@ pub fn handle_message(message: &mut MSG) -> bool {
                 return true;
             }
         }
-        if PAGE.with(Cell::get) != Page::Timer
-            && message.message == WM_KEYDOWN
-            && message.wParam == VK_TAB as usize
-        {
+        if !is_timer(window) && message.message == WM_KEYDOWN && message.wParam == VK_TAB as usize {
             return IsDialogMessageW(window, message) != 0;
         }
     }
@@ -482,14 +639,14 @@ pub fn handle_message(message: &mut MSG) -> bool {
 }
 
 pub fn close() {
-    let window = handle();
-    if !window.is_null() {
-        unsafe {
-            DestroyWindow(window);
+    unsafe {
+        for window in [auxiliary(), handle()] {
+            if !window.is_null() {
+                DestroyWindow(window);
+            }
         }
     }
 }
-
 unsafe fn draw_navigation(draw: &DRAWITEMSTRUCT) {
     let Some(page) = (draw.CtlID as usize)
         .checked_sub(NAV_ID)
@@ -499,34 +656,36 @@ unsafe fn draw_navigation(draw: &DRAWITEMSTRUCT) {
         return;
     };
     let palette = ui::palette();
-    let selected = PAGE.with(Cell::get) == page;
+    let selected = PAGE.with(Cell::get) == page || draw.itemState & ODS_SELECTED != 0;
     let mut bounds = draw.rcItem;
     let background = CreateSolidBrush(ui::colorref(palette.surface));
     FillRect(draw.hDC, &bounds, background);
     DeleteObject(background);
     InflateRect(&mut bounds, -2, -1);
-    let brush = CreateSolidBrush(ui::colorref(
-        if selected || draw.itemState & ODS_SELECTED != 0 {
-            palette.focus
-        } else {
-            palette.background
-        },
-    ));
-    let old_brush = SelectObject(draw.hDC, brush);
-    let old_pen = SelectObject(draw.hDC, GetStockObject(NULL_PEN));
-    RoundRect(
-        draw.hDC,
-        bounds.left,
-        bounds.top,
-        bounds.right,
-        bounds.bottom,
-        14,
-        14,
+    let fill = if selected {
+        palette.focus
+    } else {
+        palette.background
+    };
+    let dpi = scale(auxiliary());
+    ui::rounded_box(draw.hDC, bounds, fill, fill, 14 * dpi / 96);
+    let navigation_font = CreateFontW(
+        -13 * dpi / 96,
+        0,
+        0,
+        0,
+        500,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET as u32,
+        OUT_DEFAULT_PRECIS as u32,
+        CLIP_DEFAULT_PRECIS as u32,
+        CLEARTYPE_QUALITY as u32,
+        DEFAULT_PITCH as u32,
+        wide("Segoe UI").as_ptr(),
     );
-    SelectObject(draw.hDC, old_pen);
-    SelectObject(draw.hDC, old_brush);
-    DeleteObject(brush);
-    let font = SelectObject(draw.hDC, GetStockObject(DEFAULT_GUI_FONT));
+    let font = SelectObject(draw.hDC, navigation_font);
     SetBkMode(draw.hDC, TRANSPARENT as i32);
     SetTextColor(
         draw.hDC,
@@ -538,17 +697,13 @@ unsafe fn draw_navigation(draw: &DRAWITEMSTRUCT) {
     );
     DrawTextW(
         draw.hDC,
-        wide(&if page == Page::Timer {
-            format!("‹  {}", tr(page.title()))
-        } else {
-            tr(page.title()).to_owned()
-        })
-        .as_ptr(),
+        wide(tr(page.title())).as_ptr(),
         -1,
         &mut bounds,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
     SelectObject(draw.hDC, font);
+    DeleteObject(navigation_font);
     if draw.itemState & ODS_FOCUS != 0 {
         DrawFocusRect(draw.hDC, &bounds);
     }
@@ -574,6 +729,11 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        WM_NCCREATE => {
+            let create = &*(lparam as *const CREATESTRUCTW);
+            SetWindowLongPtrW(window, GWLP_USERDATA, create.lpCreateParams as isize);
+            DefWindowProcW(window, message, wparam, lparam)
+        }
         WM_PAINT => {
             let mut paint: PAINTSTRUCT = zeroed();
             let dc = BeginPaint(window, &mut paint);
@@ -581,7 +741,7 @@ unsafe extern "system" fn window_proc(
             let brush = CreateSolidBrush(ui::colorref(palette.background));
             FillRect(dc, &paint.rcPaint, brush);
             DeleteObject(brush);
-            if PAGE.with(Cell::get) != Page::Timer {
+            if !is_timer(window) {
                 let mut header: RECT = zeroed();
                 GetClientRect(window, &mut header);
                 header.bottom = HEADER * scale(window) / 96;
@@ -602,7 +762,7 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_GETMINMAXINFO => {
-            let page = PAGE.with(Cell::get);
+            let page = page_for(window);
             let (mut width, mut height) =
                 outer_size(page.minimum(), GetDpiForWindow(window).max(96));
             let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
@@ -618,12 +778,14 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_SIZE => {
-            let child = CHILD.with(Cell::get);
+            let child = child_for(window);
             if wparam == SIZE_MINIMIZED as usize {
                 if !child.is_null() {
                     SendMessageW(child, WM_SIZE, wparam, 0);
                 }
-                crate::settings::cancel_recording();
+                if !is_timer(window) {
+                    crate::settings::cancel_recording();
+                }
             } else {
                 layout(window);
                 crate::window::refresh();
@@ -643,11 +805,13 @@ unsafe extern "system" fn window_proc(
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
             layout(window);
-            crate::settings::post_refresh();
-            crate::history::appearance_changed();
+            if !is_timer(window) {
+                crate::settings::post_refresh();
+                crate::history::appearance_changed();
+            }
             0
         }
-        WM_ACTIVATE => {
+        WM_ACTIVATE if !is_timer(window) => {
             if wparam & 0xffff == WA_INACTIVE as usize {
                 crate::settings::cancel_recording();
             } else {
@@ -657,25 +821,35 @@ unsafe extern "system" fn window_proc(
             DefWindowProcW(window, message, wparam, lparam)
         }
         WM_TIMECHANGE => {
-            let child = CHILD.with(Cell::get);
+            let child = child_for(window);
             if !child.is_null() {
                 SendMessageW(child, message, wparam, lparam);
             }
             0
         }
-        WM_CLOSE if !tray::has_tray_icon() => {
+        WM_CLOSE
+            if !tray::has_tray_icon()
+                && (if is_timer(window) {
+                    auxiliary()
+                } else {
+                    handle()
+                })
+                .is_null() =>
+        {
             tray::request_quit();
             0
         }
         WM_DESTROY => {
-            crate::projects::close();
-            let child = CHILD.with(|child| child.replace(null_mut()));
-            if !child.is_null() {
-                DestroyWindow(child);
+            if is_timer(window) {
+                crate::projects::close();
+                TIMER_CHILD.with(|child| child.set(null_mut()));
+                TIMER_WINDOW.with(|handle| handle.set(null_mut()));
+            } else {
+                CHILD.with(|child| child.set(null_mut()));
+                NAV.with(|nav| nav.set([null_mut(); 4]));
+                WINDOW.with(|handle| handle.set(null_mut()));
+                PAGE.with(|page| page.set(Page::Analytics));
             }
-            NAV.with(|nav| nav.set([null_mut(); 4]));
-            WINDOW.with(|handle| handle.set(null_mut()));
-            PAGE.with(|page| page.set(Page::Timer));
             0
         }
         _ => DefWindowProcW(window, message, wparam, lparam),

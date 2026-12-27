@@ -35,7 +35,7 @@ fn main() {
         let result = tray::verify_release();
         let outcome = match &result {
             Ok(()) => format!(
-                "Luma {}: Windows release self-check passed (timer, SQLite, native workspace navigation and rendering).\n",
+                "Luma {}: Windows release self-check passed (timer, SQLite, independent windows, navigation and rendering).\n",
                 env!("CARGO_PKG_VERSION")
             ),
             Err(error) => format!("Luma release self-check failed: {error}\n"),

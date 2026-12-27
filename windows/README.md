@@ -3,7 +3,7 @@
 Native Windows preview written in Rust with a Direct2D/DirectWrite timer window
 and Win32 notification-area controls. Solar, Prism and Beam use the same
 light/dark palettes as Luma for macOS, including the timer gradient, Crystal
-dashboard and themed settings in a single desktop window. Projects, session history and
+dashboard and themed settings. The compact timer stays available in a separate window. Projects, session history and
 preferences are stored locally in SQLite.
 
 ## Install
@@ -26,7 +26,7 @@ From the repository root in PowerShell 7:
 ./windows/scripts/build-release.ps1 -OutputDirectory dist
 ```
 
-The script runs tests and verifies the native executable, single-window page navigation, rendering, minimize/restore and portable ZIP,
+The script runs tests and verifies the native executable, independent timer and workspace navigation, rendering, minimize/restore and portable ZIP,
 then writes the installer, ZIP and SHA-256 checksums. On a clean Windows CI
 machine, `-VerifyInstaller` also checks installation and uninstallation.
 Pushing a `windows-v*` tag matching the Cargo version prepares a draft prerelease.
@@ -44,10 +44,10 @@ cargo build --release
 
 Launching Luma from the Start menu, Explorer or the installer immediately opens
 the compact timer and shows Luma in the Windows taskbar. The top-right icons
-open Crystal, History and Settings inside the same window. The workspace
-navigation returns to the timer or switches between sections; Ctrl+1 through
-Ctrl+4 also navigate the four pages. The compact timer and larger workspace
-share the same running session.
+open Crystal, History and Settings in a separate workspace. Both windows can
+remain open side by side and share the same running session. Workspace navigation
+brings the timer forward or switches between sections; Ctrl+1 through Ctrl+4
+also navigate the four views.
 
 The notification-area icon remains available for background use and quick
 controls. Left-click it to return to the timer, or right-click for the timer
@@ -125,7 +125,7 @@ Open Settings from the main timer or the tray menu.
   current interval. Launch at login registers the quoted executable path in
   the current user's Windows Run key; the app starts quietly in the tray.
   Windows Startup Apps settings can override the registration.
-- **Timer:** set focus, short break and long break durations (1–180 minutes)
+- **Timer:** enter values or use the minus/plus controls to set focus, short break and long break durations (1–180 minutes)
   and the number of focus sessions per cycle (1–20), then click Apply intervals.
   Restore defaults sets 25/5/15 minutes and four sessions. An active or
   paused interval keeps its original duration, including after relaunch;
@@ -155,7 +155,7 @@ from a monotonic clock when opening the menu or displaying the timer.
 The tray tooltip describes the running phase, and the menu displays a snapshot
 of the countdown. The main window creates its graphics resources on demand,
 reuses its brushes, text formats and vector icons, and refreshes once per second
-while visible and running. Leaving the timer page, closing or minimizing the window releases its
+while visible and running, including when the workspace is open. Closing or minimizing the timer window releases its
 render target and stops the display timer. One SQLite connection is open
 while the process runs; projects load at startup, history queries run when
 the history window opens or saved records change, and no background writer
