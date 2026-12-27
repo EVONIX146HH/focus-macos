@@ -3,7 +3,9 @@ param(
     [string]$OutputDirectory = 'dist',
     [string]$ExpectedVersion = '',
     [string]$InnoSetupCompiler = '',
-    [switch]$VerifyInstaller
+    [switch]$VerifyInstaller,
+    [switch]$VerifyInstallerIsolated,
+    [string]$PreviousExecutable = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +14,9 @@ $windowsRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $work = Join-Path ([IO.Path]::GetTempPath()) "luma-release-$([Guid]::NewGuid().ToString('N'))"
 $target = 'x86_64-pc-windows-msvc'
+if ($VerifyInstaller -and $VerifyInstallerIsolated) { throw 'Choose one installer verification mode.' }
+if ($PreviousExecutable -and !$VerifyInstallerIsolated) { throw 'PreviousExecutable is for isolated upgrade verification.' }
+if ($PreviousExecutable) { $PreviousExecutable = (Resolve-Path -LiteralPath $PreviousExecutable).Path }
 
 function Assert-NativeSuccess([string]$Operation) {
     if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE." }
@@ -52,7 +57,8 @@ function Find-InnoSetup {
     if ($InnoSetupCompiler) { return (Resolve-Path -LiteralPath $InnoSetupCompiler).Path }
     $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    $roots = @([Environment]::GetFolderPath('ProgramFilesX86'), [Environment]::GetFolderPath('ProgramFiles'))
+    $roots = @([Environment]::GetFolderPath('ProgramFilesX86'), [Environment]::GetFolderPath('ProgramFiles'),
+        (Join-Path $env:LOCALAPPDATA 'Programs'))
     foreach ($root in $roots) {
         foreach ($name in @('Inno Setup 6', 'Inno Setup 7')) {
             $candidate = Join-Path $root "$name\ISCC.exe"
@@ -109,32 +115,53 @@ function Write-Notices($Metadata, $Package, [string]$Destination) {
     [IO.File]::WriteAllText($Destination, $text.ToString(), [Text.UTF8Encoding]::new($false))
 }
 
-function Invoke-InstallerCheck([string]$Installer, [string]$Hash, [string]$Version) {
-    # This check is intended for a clean Windows CI machine, never over an
-    # existing installation or personal data.
-    $registered = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{EA6356B0-10D1-45C0-B167-35C5CBEA0BB7}_is1'
-    if (Test-Path $registered) { throw 'Luma is already installed. Use a disposable Windows environment for -VerifyInstaller.' }
-    $installDirectory = Join-Path $work 'installed'
-    $log = Join-Path $work 'install.log'
+function Install-VerifiedCopy([string]$Installer, [string]$Hash, [string]$Version, [string]$InstallDirectory,
+    [string]$Registration, [string]$AppName) {
+    $log = Join-Path $work "install-$Version.log"
     $install = Start-Process -FilePath $Installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-        '/SP-', '/TASKS=""', "/DIR=`"$installDirectory`"", "/LOG=`"$log`"") -Wait -PassThru
+        '/SP-', '/TASKS=""', "/DIR=`"$InstallDirectory`"", "/LOG=`"$log`"") -Wait -PassThru -WindowStyle Hidden
     if ($install.ExitCode -ne 0) {
         if (Test-Path $log) { Get-Content $log -Tail 50 }
         throw "Installer verification failed with exit code $($install.ExitCode)."
     }
+    $installed = Join-Path $InstallDirectory 'Luma.exe'
+    Assert-Executable $installed $Version
+    if ((Get-FileHash $installed -Algorithm SHA256).Hash -ne $Hash) { throw 'Installed executable hash differs from the release build.' }
+    foreach ($file in @('unins000.exe', 'README.txt', 'THIRD-PARTY-NOTICES.txt')) {
+        if (!(Test-Path -LiteralPath (Join-Path $InstallDirectory $file))) { throw "Installer did not provide $file." }
+    }
+    $registeredVersion = (Get-ItemProperty -LiteralPath $Registration).DisplayVersion
+    if ($registeredVersion -ne $Version) { throw "Installed registration has version $registeredVersion instead of $Version." }
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$AppName.lnk"
+    if (!(Test-Path -LiteralPath $shortcut)) { throw "Start menu shortcut is missing: $shortcut" }
+    Invoke-Smoke $installed (Join-Path $work "installed-$Version-smoke.txt")
+}
+
+function Invoke-InstallerCheck([string]$Installer, [string]$Hash, [string]$Version,
+    [string]$AppId = '{EA6356B0-10D1-45C0-B167-35C5CBEA0BB7}', [string]$AppName = 'Luma',
+    [string]$PreviousInstaller = '', [string]$PreviousHash = '', [string]$PreviousVersion = '') {
+    # This check is intended for a clean Windows CI machine, never over an
+    # existing installation or personal data.
+    $registered = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\${AppId}_is1"
+    if (Test-Path $registered) { throw 'Luma is already installed. Use a disposable Windows environment for -VerifyInstaller.' }
+    $installDirectory = Join-Path $work 'installed'
     $installed = Join-Path $installDirectory 'Luma.exe'
     $uninstaller = Join-Path $installDirectory 'unins000.exe'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$AppName.lnk"
+    if (Test-Path -LiteralPath $shortcut) { throw "Existing shortcut would be replaced: $shortcut" }
     try {
-        Assert-Executable $installed $Version
-        if ((Get-FileHash $installed -Algorithm SHA256).Hash -ne $Hash) { throw 'Installed executable hash differs from the release build.' }
-        if (!(Test-Path $uninstaller)) { throw 'Uninstaller is missing.' }
-        Invoke-Smoke $installed (Join-Path $work 'installed-smoke.txt')
+        if ($PreviousInstaller) {
+            Install-VerifiedCopy $PreviousInstaller $PreviousHash $PreviousVersion $installDirectory $registered $AppName
+        }
+        Install-VerifiedCopy $Installer $Hash $Version $installDirectory $registered $AppName
+        if ($PreviousInstaller) { Write-Host "Installer upgrade from $PreviousVersion to $Version verified." }
     } finally {
         if (Test-Path $uninstaller) {
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "Uninstall verification failed with exit code $($uninstall.ExitCode)." }
             if (Test-Path $installed) { throw 'Uninstaller left the executable installed.' }
             if (Test-Path $registered) { throw 'Uninstaller left its application registration.' }
+            if (Test-Path -LiteralPath $shortcut) { throw 'Uninstaller left its Start menu shortcut.' }
         }
     }
     Write-Host 'Installer install, self-check and uninstall verified.'
@@ -194,6 +221,30 @@ Projects, history and preferences are saved in %LOCALAPPDATA%\Luma\focus.sqlite3
     if ((Get-FileHash $portable -Algorithm SHA256).Hash -ne $hash) { throw 'Portable archive failed executable hash verification.' }
     Invoke-Smoke $portable (Join-Path $work 'portable-smoke.txt')
     if ($VerifyInstaller) { Invoke-InstallerCheck $installer $hash $version }
+    if ($VerifyInstallerIsolated) {
+        $isolated = Join-Path $work 'isolated-installer'
+        New-Item -ItemType Directory -Path $isolated | Out-Null
+        & $compiler '/DVerificationInstall=1' "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$isolated" (Join-Path $windowsRoot 'installer\luma.iss')
+        Assert-NativeSuccess 'Isolated installer compiler'
+        $oldInstaller = ''
+        $oldHash = ''
+        $oldVersion = ''
+        if ($PreviousExecutable) {
+            $oldVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($PreviousExecutable).ProductVersion
+            Assert-Executable $PreviousExecutable $oldVersion
+            if ([version]$oldVersion -ge [version]$version) { throw 'Previous executable must be older than the release candidate.' }
+            $oldHash = (Get-FileHash -LiteralPath $PreviousExecutable -Algorithm SHA256).Hash
+            $oldStage = Join-Path $work 'previous-stage'
+            New-Item -ItemType Directory -Path $oldStage | Out-Null
+            Copy-Item -LiteralPath $PreviousExecutable -Destination (Join-Path $oldStage 'Luma.exe')
+            Copy-Item -LiteralPath (Join-Path $stage 'README.txt'), (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') -Destination $oldStage
+            & $compiler '/DVerificationInstall=1' "/DAppVersion=$oldVersion" "/DStageDir=$oldStage" "/DOutputDir=$isolated" (Join-Path $windowsRoot 'installer\luma.iss')
+            Assert-NativeSuccess 'Previous isolated installer compiler'
+            $oldInstaller = Join-Path $isolated "Luma-$oldVersion-Windows-x64-Setup.exe"
+        }
+        Invoke-InstallerCheck (Join-Path $isolated "$base-Setup.exe") $hash $version `
+            '{BEC8B954-1377-45A3-AD20-1D334BA4FD55}' 'Luma Verification' $oldInstaller $oldHash $oldVersion
+    }
 
     @($installer, $zip) | ForEach-Object {
         "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_))"

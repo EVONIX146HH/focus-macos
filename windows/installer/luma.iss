@@ -8,30 +8,40 @@
   #error OutputDir must be supplied by build-release.ps1
 #endif
 
+#ifdef VerificationInstall
+  #define LumaAppId "{{BEC8B954-1377-45A3-AD20-1D334BA4FD55}"
+  #define LumaAppName "Luma Verification"
+  #define LumaMutex "Local\LumaWindowsVerification"
+#else
+  #define LumaAppId "{{EA6356B0-10D1-45C0-B167-35C5CBEA0BB7}"
+  #define LumaAppName "Luma"
+  #define LumaMutex "Local\LumaWindows"
+#endif
+
 [Setup]
-AppId={{EA6356B0-10D1-45C0-B167-35C5CBEA0BB7}
-AppName=Luma
+AppId={#LumaAppId}
+AppName={#LumaAppName}
 AppVersion={#AppVersion}
-AppVerName=Luma {#AppVersion}
+AppVerName={#LumaAppName} {#AppVersion}
 AppPublisher=Luma
 AppPublisherURL=https://github.com/ch3rusha/luma
 AppSupportURL=https://github.com/ch3rusha/luma/issues
 AppUpdatesURL=https://github.com/ch3rusha/luma/releases
-DefaultDirName={localappdata}\Programs\Luma
-DefaultGroupName=Luma
+DefaultDirName={localappdata}\Programs\{#LumaAppName}
+DefaultGroupName={#LumaAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
-AppMutex=Local\LumaWindows
+AppMutex={#LumaMutex}
 CloseApplications=no
 RestartApplications=no
 OutputDir={#OutputDir}
 OutputBaseFilename=Luma-{#AppVersion}-Windows-x64-Setup
 SetupIconFile=..\resources\luma.ico
 UninstallDisplayIcon={app}\Luma.exe
-UninstallDisplayName=Luma
+UninstallDisplayName={#LumaAppName}
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=Luma
 VersionInfoProductVersion={#AppVersion}
@@ -53,11 +63,11 @@ Source: "{#StageDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreve
 Source: "{#StageDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Luma"; Filename: "{app}\Luma.exe"
-Name: "{autodesktop}\Luma"; Filename: "{app}\Luma.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#LumaAppName}"; Filename: "{app}\Luma.exe"
+Name: "{autodesktop}\{#LumaAppName}"; Filename: "{app}\Luma.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Luma.exe"; Description: "{cm:LaunchProgram,Luma}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Luma.exe"; Description: "{cm:LaunchProgram,{#LumaAppName}}"; Flags: postinstall nowait skipifsilent
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
