@@ -2,6 +2,7 @@ use crate::tray::{self, wide};
 use crate::ui::{self, colorref, duration_text, tr};
 use luma_windows::sessions::SessionStatus;
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -19,6 +20,52 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const MORE: usize = 1;
 const LIST: usize = 2;
 const PAGE_SIZE: usize = 100;
+const MAX_ROW_CACHE_BYTES: usize = 8 * 1024 * 1024;
+
+struct HistoryRow {
+    text: [Vec<u16>; 4],
+    project_color: Option<u32>,
+    completed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RowKey {
+    index: usize,
+    width: i32,
+    height: i32,
+    selected: bool,
+}
+
+#[derive(Default)]
+struct RowCache {
+    entries: VecDeque<(RowKey, HBITMAP)>,
+    bytes: usize,
+    dc: HDC,
+    budget: usize,
+}
+
+impl RowCache {
+    fn clear(&mut self) {
+        for (_, bitmap) in self.entries.drain(..) {
+            unsafe {
+                DeleteObject(bitmap);
+            }
+        }
+        self.bytes = 0;
+        if !self.dc.is_null() {
+            unsafe {
+                DeleteDC(self.dc);
+            }
+            self.dc = null_mut();
+        }
+    }
+}
+
+impl Drop for RowCache {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
 
 struct HistoryWindow {
     window: HWND,
@@ -29,8 +76,10 @@ struct HistoryWindow {
     more: HWND,
     limit: usize,
     revision: Option<u64>,
-    colors: Vec<Option<u32>>,
-    completed: Vec<bool>,
+    records: Vec<HistoryRow>,
+    columns: [i32; 4],
+    layout_size: Option<(i32, i32, i32)>,
+    row_cache: RowCache,
     background: HBRUSH,
     font: HFONT,
     row_height: HIMAGELIST,
@@ -276,8 +325,10 @@ pub fn create(parent: HWND, bounds: RECT) -> io::Result<HWND> {
                 more,
                 limit: PAGE_SIZE,
                 revision: None,
-                colors: Vec::new(),
-                completed: Vec::new(),
+                records: Vec::new(),
+                columns: [0; 4],
+                layout_size: None,
+                row_cache: RowCache::default(),
                 background,
                 font: null_mut(),
                 row_height: 0,
@@ -324,15 +375,24 @@ unsafe fn sync_scrollbar() {
         y: outer.top,
     };
     ScreenToClient(parent, &mut origin);
-    SetWindowPos(
-        scrollbar,
-        HWND_TOP,
-        origin.x,
-        origin.y,
-        width,
-        outer.bottom - outer.top,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-    );
+    let mut existing: RECT = zeroed();
+    GetWindowRect(scrollbar, &mut existing);
+    if existing.left != outer.right - width
+        || existing.top != outer.top
+        || existing.right != outer.right
+        || existing.bottom != outer.bottom
+        || GetWindowLongPtrW(scrollbar, GWL_STYLE) & WS_VISIBLE as isize == 0
+    {
+        SetWindowPos(
+            scrollbar,
+            HWND_TOP,
+            origin.x,
+            origin.y,
+            width,
+            outer.bottom - outer.top,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
     InvalidateRect(scrollbar, null(), 0);
 }
 
@@ -552,6 +612,7 @@ unsafe fn update_metrics(window: HWND) {
         let mut history = history.borrow_mut();
         let state = history.as_mut().expect("history open");
         state.dpi = dpi;
+        state.row_cache.clear();
         (
             std::mem::replace(&mut state.font, font),
             std::mem::replace(&mut state.row_height, rows),
@@ -581,32 +642,52 @@ unsafe fn update_metrics(window: HWND) {
 }
 
 unsafe fn layout(window: HWND) {
+    let mut bounds: RECT = zeroed();
+    GetClientRect(window, &mut bounds);
+    let scale = GetDpiForWindow(window).max(96) as i32;
+    let size = (bounds.right, bounds.bottom, scale);
     let controls = HISTORY.with(|history| {
-        history
-            .borrow()
-            .as_ref()
-            .map(|history| (history.list, history.summary, history.empty, history.more))
+        let mut history = history.borrow_mut();
+        let state = history.as_mut()?;
+        if state.layout_size == Some(size) {
+            return None;
+        }
+        state.layout_size = Some(size);
+        Some((state.list, state.summary, state.empty, state.more))
     });
     let Some((list, summary, empty, more)) = controls else {
         return;
     };
-    let mut bounds: RECT = zeroed();
-    GetClientRect(window, &mut bounds);
-    let scale = GetDpiForWindow(window).max(96) as i32;
     let margin = 24 * scale / 96;
     let header = 36 * scale / 96;
     let footer = 36 * scale / 96;
     let width = (bounds.right - margin * 2).max(1);
     let columns_header = 34 * scale / 96;
     let height = (bounds.bottom - margin * 2 - header - columns_header - footer).max(1);
-    MoveWindow(summary, margin, margin, width, header, 1);
+    let viewport_bytes = (width as usize)
+        .saturating_mul((height + 76 * scale / 96) as usize)
+        .saturating_mul(4);
+    let budget = if viewport_bytes <= MAX_ROW_CACHE_BYTES {
+        viewport_bytes
+    } else {
+        0
+    };
+    HISTORY.with(|history| {
+        let mut history = history.borrow_mut();
+        let cache = &mut history.as_mut().expect("history open").row_cache;
+        if cache.budget != budget {
+            cache.clear();
+            cache.budget = budget;
+        }
+    });
+    MoveWindow(summary, margin, margin, width, header, 0);
     MoveWindow(
         empty,
         margin,
         (bounds.bottom - 60 * scale / 96) / 2,
         width,
         60 * scale / 96,
-        1,
+        0,
     );
     MoveWindow(
         list,
@@ -614,7 +695,7 @@ unsafe fn layout(window: HWND) {
         margin + header + columns_header,
         width,
         height,
-        1,
+        0,
     );
     MoveWindow(
         more,
@@ -622,28 +703,39 @@ unsafe fn layout(window: HWND) {
         margin + header + columns_header + height + 5 * scale / 96,
         120 * scale / 96,
         27 * scale / 96,
-        1,
+        0,
     );
-    let columns = [0.30, 0.27, 0.20, 0.23];
-    for (index, share) in columns.into_iter().enumerate() {
-        SendMessageW(
-            list,
-            LVM_SETCOLUMNWIDTH,
-            index,
-            ((width - 22 * scale / 96).max(1) as f32 * share) as LPARAM,
-        );
+    let columns = [0.30, 0.27, 0.20, 0.23]
+        .map(|share| ((width - 22 * scale / 96).max(1) as f32 * share) as i32);
+    let old_columns = HISTORY.with(|history| {
+        let mut history = history.borrow_mut();
+        let state = history.as_mut().expect("history open");
+        if state.columns != columns {
+            state.row_cache.clear();
+        }
+        std::mem::replace(&mut state.columns, columns)
+    });
+    for (index, column_width) in columns.into_iter().enumerate() {
+        if column_width == old_columns[index] {
+            continue;
+        }
+        SendMessageW(list, LVM_SETCOLUMNWIDTH, index, column_width as LPARAM);
     }
-    InvalidateRect(window, null(), 1);
     sync_scrollbar();
+    RedrawWindow(
+        window,
+        null(),
+        null_mut(),
+        RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE,
+    );
 }
 
-unsafe fn item(list: HWND, row: i32, column: i32, text: &str) {
-    let mut units = wide(text);
+unsafe fn item(list: HWND, row: i32, column: i32, text: &mut [u16]) {
     let mut item = LVITEMW {
         mask: LVIF_TEXT,
         iItem: row,
         iSubItem: column,
-        pszText: units.as_mut_ptr(),
+        pszText: text.as_mut_ptr(),
         ..zeroed()
     };
     if column == 0 {
@@ -683,43 +775,40 @@ fn reload() {
         Ok(mut records) => unsafe {
             let has_more = records.len() > limit;
             records.truncate(limit);
-            let colors = records
+            let mut rows: Vec<HistoryRow> = records
                 .iter()
-                .map(|record| record.project_color.map(|color| color.rgb()))
+                .map(|record| {
+                    let completed = record.session.status == SessionStatus::Completed;
+                    HistoryRow {
+                        text: [
+                            wide(record.project_name.as_deref().unwrap_or(tr("No project"))),
+                            wide(&date_text(record.session.started_at)),
+                            wide(&duration_text(record.session.actual_duration)),
+                            wide(tr(if completed {
+                                "Completed"
+                            } else {
+                                "Ended early"
+                            })),
+                        ],
+                        project_color: record.project_color.map(|color| color.rgb()),
+                        completed,
+                    }
+                })
                 .collect();
+            SendMessageW(list, WM_SETREDRAW, 0, 0);
+            SendMessageW(list, LVM_DELETEALLITEMS, 0, 0);
+            for (index, row) in rows.iter_mut().enumerate() {
+                for (column, text) in row.text.iter_mut().enumerate() {
+                    item(list, index as i32, column as i32, text);
+                }
+            }
             HISTORY.with(|history| {
                 if let Some(history) = history.borrow_mut().as_mut() {
-                    history.colors = colors;
-                    history.completed = records
-                        .iter()
-                        .map(|record| record.session.status == SessionStatus::Completed)
-                        .collect();
+                    history.records = rows;
+                    history.row_cache.clear();
                     history.revision = Some(revision);
                 }
             });
-            SendMessageW(list, WM_SETREDRAW, 0, 0);
-            SendMessageW(list, LVM_DELETEALLITEMS, 0, 0);
-            for (index, record) in records.iter().enumerate() {
-                let row = index as i32;
-                item(
-                    list,
-                    row,
-                    0,
-                    record.project_name.as_deref().unwrap_or(tr("No project")),
-                );
-                item(list, row, 1, &date_text(record.session.started_at));
-                item(list, row, 2, &duration_text(record.session.actual_duration));
-                item(
-                    list,
-                    row,
-                    3,
-                    if record.session.status == SessionStatus::Completed {
-                        tr("Completed")
-                    } else {
-                        tr("Ended early")
-                    },
-                );
-            }
             SendMessageW(list, WM_SETREDRAW, 1, 0);
             InvalidateRect(list, null(), 1);
             let title = if records.is_empty() {
@@ -813,6 +902,59 @@ pub(crate) fn verify_populated() -> io::Result<()> {
                 "Themed history scroll bar did not return to top",
             ));
         }
+        RedrawWindow(list, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        let visible = SendMessageW(list, LVM_GETCOUNTPERPAGE, 0, 0).max(0) as usize + 1;
+        let cached = HISTORY.with(|history| {
+            let history = history.borrow();
+            let state = history.as_ref().expect("history open");
+            let rows: Vec<_> = state
+                .row_cache
+                .entries
+                .iter()
+                .copied()
+                .filter(|(key, _)| key.index < visible)
+                .collect();
+            (state.layout_size, rows, state.row_cache.budget)
+        });
+        if cached.2 > 0 && cached.1.is_empty() {
+            return Err(io::Error::other(
+                "History repaint did not populate its row cache",
+            ));
+        }
+        let root = GetAncestor(list, GA_ROOT);
+        let mut frame: RECT = zeroed();
+        GetWindowRect(root, &mut frame);
+        for offset in [8, 0] {
+            SetWindowPos(
+                root,
+                null_mut(),
+                frame.left + offset,
+                frame.top,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            RedrawWindow(list, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+        let reused = HISTORY.with(|history| {
+            let history = history.borrow();
+            let state = history.as_ref().expect("history open");
+            state.layout_size == cached.0
+                && cached.1.iter().all(|(key, bitmap)| {
+                    state
+                        .row_cache
+                        .entries
+                        .iter()
+                        .any(|(current_key, current_bitmap)| {
+                            current_key == key && current_bitmap == bitmap
+                        })
+                })
+        });
+        if !reused {
+            return Err(io::Error::other(
+                "Moving the history window rebuilt unchanged rows or layout",
+            ));
+        }
     }
     Ok(())
 }
@@ -880,93 +1022,188 @@ pub fn appearance_changed() {
     reload();
 }
 
-unsafe fn draw_row(draw: &DRAWITEMSTRUCT) {
-    let row = draw.itemID as usize;
-    let Some((font, project_color, completed)) = HISTORY.with(|history| {
-        let history = history.borrow();
-        let state = history.as_ref()?;
-        Some((
-            state.font,
-            *state.colors.get(row)?,
-            *state.completed.get(row)?,
-        ))
-    }) else {
-        return;
-    };
+pub fn dpi_changed() {
+    let active = HISTORY.with(|history| {
+        history
+            .borrow()
+            .as_ref()
+            .map(|state| (state.window, state.list))
+    });
+    if let Some((window, list)) = active {
+        unsafe {
+            update_metrics(window);
+            layout(window);
+            InvalidateRect(list, null(), 0);
+            InvalidateRect(window, null(), 0);
+        }
+    }
+}
+
+unsafe fn paint_row(
+    dc: HDC,
+    bounds: RECT,
+    row: &HistoryRow,
+    columns: [i32; 4],
+    font: HFONT,
+    dpi: i32,
+    key: RowKey,
+) {
     let palette = ui::palette();
-    let dpi = GetDpiForWindow(draw.hwndItem).max(96) as i32;
-    let selected = draw.itemState & ODS_SELECTED != 0;
-    let fill = if selected {
+    let fill = if key.selected {
         palette.border
-    } else if row % 2 == 0 {
+    } else if key.index % 2 == 0 {
         palette.surface
     } else {
         palette.background
     };
     let brush = CreateSolidBrush(colorref(fill));
-    FillRect(draw.hDC, &draw.rcItem, brush);
+    FillRect(dc, &bounds, brush);
     DeleteObject(brush);
-    let old_font = SelectObject(draw.hDC, font);
-    SetBkMode(draw.hDC, TRANSPARENT as i32);
-    SetBkColor(draw.hDC, colorref(fill));
-    let mut x = draw.rcItem.left;
+    let old_font = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetBkColor(dc, colorref(fill));
+    let mut x = bounds.left;
     let padding = 8 * dpi / 96;
-    for column in 0..4 {
-        let width = SendMessageW(draw.hwndItem, LVM_GETCOLUMNWIDTH, column, 0) as i32;
-        let mut bounds = RECT {
+    for (column, (width, text)) in columns.into_iter().zip(&row.text).enumerate() {
+        let mut cell = RECT {
             left: x + padding,
-            top: draw.rcItem.top,
+            top: bounds.top,
             right: x + width - padding,
-            bottom: draw.rcItem.bottom,
+            bottom: bounds.bottom,
         };
-        let mut text = [0u16; 512];
-        let mut item = LVITEMW {
-            iSubItem: column as i32,
-            pszText: text.as_mut_ptr(),
-            cchTextMax: text.len() as i32,
-            ..zeroed()
-        };
-        let count = SendMessageW(
-            draw.hwndItem,
-            LVM_GETITEMTEXTW,
-            row,
-            &mut item as *mut LVITEMW as LPARAM,
-        ) as i32;
         if column == 0 {
             let diameter = 8 * dpi / 96;
-            let top = (draw.rcItem.top + draw.rcItem.bottom - diameter) / 2;
+            let top = (bounds.top + bounds.bottom - diameter) / 2;
             let dot = RECT {
-                left: bounds.left,
+                left: cell.left,
                 top,
-                right: bounds.left + diameter,
+                right: cell.left + diameter,
                 bottom: top + diameter,
             };
-            let color = project_color.unwrap_or(palette.muted);
-            ui::rounded_box(draw.hDC, dot, color, color, diameter);
-            bounds.left += diameter + padding;
+            let color = row.project_color.unwrap_or(palette.muted);
+            ui::rounded_box(dc, dot, color, color, diameter);
+            cell.left += diameter + padding;
         }
         let ink = match column {
             1 => palette.muted,
-            3 if completed => palette.rest,
+            3 if row.completed => palette.rest,
             3 => palette.muted,
             _ => palette.ink,
         };
-        SetTextColor(draw.hDC, colorref(ink));
+        SetTextColor(dc, colorref(ink));
         DrawTextW(
-            draw.hDC,
+            dc,
             text.as_ptr(),
-            count,
-            &mut bounds,
+            -1,
+            &mut cell,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
         x += width;
     }
-    SelectObject(draw.hDC, old_font);
+    SelectObject(dc, old_font);
+}
+
+impl RowKey {
+    fn bytes(self) -> usize {
+        (self.width.max(0) as usize)
+            .saturating_mul(self.height.max(0) as usize)
+            .saturating_mul(4)
+    }
+}
+
+impl RowCache {
+    /// A window move can invalidate many visible rows. Reuse their fully painted
+    /// surfaces rather than recreating GDI+ paths and measuring text on every frame.
+    unsafe fn draw(&mut self, draw: &DRAWITEMSTRUCT, key: RowKey, paint: impl FnOnce(HDC, RECT)) {
+        let bytes = key.bytes();
+        if bytes == 0 || bytes > self.budget {
+            paint(draw.hDC, draw.rcItem);
+            return;
+        }
+        if self.dc.is_null() {
+            self.dc = CreateCompatibleDC(draw.hDC);
+        }
+        if self.dc.is_null() {
+            paint(draw.hDC, draw.rcItem);
+            return;
+        }
+        let (bitmap, cached) = if let Some(position) = self
+            .entries
+            .iter()
+            .position(|(existing, _)| *existing == key)
+        {
+            let entry = self.entries.remove(position).expect("cached row");
+            self.entries.push_back(entry);
+            (entry.1, true)
+        } else {
+            let bitmap = CreateCompatibleBitmap(draw.hDC, key.width, key.height);
+            if bitmap.is_null() {
+                paint(draw.hDC, draw.rcItem);
+                return;
+            }
+            while self.bytes + bytes > self.budget {
+                let Some((old_key, old_bitmap)) = self.entries.pop_front() else {
+                    break;
+                };
+                DeleteObject(old_bitmap);
+                self.bytes -= old_key.bytes();
+            }
+            self.bytes += bytes;
+            self.entries.push_back((key, bitmap));
+            (bitmap, false)
+        };
+        let previous = SelectObject(self.dc, bitmap);
+        if !cached {
+            paint(
+                self.dc,
+                RECT {
+                    left: 0,
+                    top: 0,
+                    right: key.width,
+                    bottom: key.height,
+                },
+            );
+        }
+        BitBlt(
+            draw.hDC,
+            draw.rcItem.left,
+            draw.rcItem.top,
+            key.width,
+            key.height,
+            self.dc,
+            0,
+            0,
+            SRCCOPY,
+        );
+        SelectObject(self.dc, previous);
+    }
+}
+
+unsafe fn draw_row(draw: &DRAWITEMSTRUCT) {
+    let index = draw.itemID as usize;
+    let key = RowKey {
+        index,
+        width: draw.rcItem.right - draw.rcItem.left,
+        height: draw.rcItem.bottom - draw.rcItem.top,
+        selected: draw.itemState & ODS_SELECTED != 0,
+    };
+    HISTORY.with(|history| {
+        let mut history = history.borrow_mut();
+        let Some(state) = history.as_mut() else {
+            return;
+        };
+        let Some(row) = state.records.get(index) else {
+            return;
+        };
+        let (font, columns, dpi) = (state.font, state.columns, state.dpi as i32);
+        state.row_cache.draw(draw, key, |dc, bounds| {
+            paint_row(dc, bounds, row, columns, font, dpi, key)
+        });
+    });
     if draw.itemState & ODS_FOCUS != 0 {
         DrawFocusRect(draw.hDC, &draw.rcItem);
     }
 }
-
 unsafe extern "system" fn history_proc(
     window: HWND,
     message: u32,
@@ -985,7 +1222,7 @@ unsafe extern "system" fn history_proc(
                 history
                     .borrow()
                     .as_ref()
-                    .map(|state| (state.list, state.font, !state.colors.is_empty()))
+                    .map(|state| (state.list, state.font, !state.records.is_empty()))
             });
             if let Some((list, font, has_records)) = state {
                 if has_records && IsWindowVisible(list) != 0 {
@@ -1053,7 +1290,16 @@ unsafe extern "system" fn history_proc(
             }
         }
         WM_SIZE => {
-            layout(window);
+            if wparam == SIZE_MINIMIZED as usize {
+                HISTORY.with(|history| {
+                    if let Some(state) = history.borrow_mut().as_mut() {
+                        state.row_cache.clear();
+                        state.layout_size = None;
+                    }
+                });
+            } else {
+                layout(window);
+            }
             0
         }
 

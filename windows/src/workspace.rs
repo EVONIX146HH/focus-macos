@@ -58,6 +58,15 @@ impl Page {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LayoutKey {
+    window: HWND,
+    nav: HWND,
+    width: i32,
+    height: i32,
+    dpi: i32,
+}
+
 thread_local! {
     static TIMER_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static TIMER_CHILD: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -66,6 +75,8 @@ thread_local! {
     static NAV: Cell<[HWND; 4]> = const { Cell::new([null_mut(); 4]) };
     static PAGE: Cell<Page> = const { Cell::new(Page::Analytics) };
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static TIMER_LAYOUT: Cell<Option<LayoutKey>> = const { Cell::new(None) };
+    static WORKSPACE_LAYOUT: Cell<Option<LayoutKey>> = const { Cell::new(None) };
 }
 
 pub fn handle() -> HWND {
@@ -252,24 +263,39 @@ unsafe fn page_bounds(window: HWND, page: Page) -> RECT {
     bounds
 }
 
-unsafe fn layout(window: HWND) {
+unsafe fn layout(window: HWND) -> bool {
     if IsIconic(window) != 0 {
-        return;
+        return false;
     }
     let page = page_for(window);
     let mut client: RECT = zeroed();
     GetClientRect(window, &mut client);
     let dpi = scale(window);
-    let button_width = (135 * dpi / 96).min((client.right - 32 * dpi / 96).max(4) / 4);
-    let start = (client.right - button_width * 3) / 2;
-    for (index, button) in (if is_timer(window) {
+    let timer = is_timer(window);
+    let nav = if timer {
         [null_mut(); 4]
     } else {
         NAV.with(Cell::get)
-    })
-    .into_iter()
-    .enumerate()
-    {
+    };
+    let child = child_for(window);
+    let key = LayoutKey {
+        window,
+        nav: nav[0],
+        width: client.right,
+        height: client.bottom,
+        dpi,
+    };
+    let unchanged = if timer {
+        TIMER_LAYOUT.with(|layout| layout.replace(Some(key)) == Some(key))
+    } else {
+        WORKSPACE_LAYOUT.with(|layout| layout.replace(Some(key)) == Some(key))
+    };
+    if unchanged {
+        return false;
+    }
+    let button_width = (135 * dpi / 96).min((client.right - 32 * dpi / 96).max(4) / 4);
+    let start = (client.right - button_width * 3) / 2;
+    for (index, button) in nav.into_iter().enumerate() {
         if !button.is_null() {
             MoveWindow(
                 button,
@@ -298,7 +324,6 @@ unsafe fn layout(window: HWND) {
             );
         }
     }
-    let child = child_for(window);
     if !child.is_null() {
         let bounds = page_bounds(window, page);
         MoveWindow(
@@ -311,6 +336,7 @@ unsafe fn layout(window: HWND) {
         );
     }
     InvalidateRect(window, null(), 0);
+    true
 }
 
 unsafe fn caption(window: HWND) {
@@ -817,8 +843,12 @@ unsafe extern "system" fn window_proc(
                 if !is_timer(window) {
                     crate::settings::cancel_recording();
                 }
-            } else {
-                layout(window);
+                if is_timer(window) {
+                    TIMER_LAYOUT.with(|layout| layout.set(None));
+                } else {
+                    WORKSPACE_LAYOUT.with(|layout| layout.set(None));
+                }
+            } else if layout(window) {
                 crate::window::refresh();
                 crate::crystal::refresh(tray::analytics_revision());
             }
@@ -838,7 +868,7 @@ unsafe extern "system" fn window_proc(
             layout(window);
             if !is_timer(window) {
                 crate::settings::post_refresh();
-                crate::history::appearance_changed();
+                crate::history::dpi_changed();
             }
             0
         }
@@ -875,10 +905,12 @@ unsafe extern "system" fn window_proc(
                 crate::projects::close();
                 TIMER_CHILD.with(|child| child.set(null_mut()));
                 TIMER_WINDOW.with(|handle| handle.set(null_mut()));
+                TIMER_LAYOUT.with(|layout| layout.set(None));
             } else {
                 CHILD.with(|child| child.set(null_mut()));
                 NAV.with(|nav| nav.set([null_mut(); 4]));
                 WINDOW.with(|handle| handle.set(null_mut()));
+                WORKSPACE_LAYOUT.with(|layout| layout.set(None));
                 PAGE.with(|page| page.set(Page::Analytics));
             }
             0
