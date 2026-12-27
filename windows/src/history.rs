@@ -810,6 +810,7 @@ fn reload() {
                 }
             });
             SendMessageW(list, WM_SETREDRAW, 1, 0);
+            warm_viewport(list);
             InvalidateRect(list, null(), 1);
             let title = if records.is_empty() {
                 tr("Focus history").to_owned()
@@ -902,7 +903,12 @@ pub(crate) fn verify_populated() -> io::Result<()> {
                 "Themed history scroll bar did not return to top",
             ));
         }
-        RedrawWindow(list, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        HISTORY.with(|history| {
+            if let Some(state) = history.borrow_mut().as_mut() {
+                state.row_cache.clear();
+            }
+        });
+        warm_viewport(list);
         let visible = SendMessageW(list, LVM_GETCOUNTPERPAGE, 0, 0).max(0) as usize + 1;
         let cached = HISTORY.with(|history| {
             let history = history.borrow();
@@ -918,9 +924,10 @@ pub(crate) fn verify_populated() -> io::Result<()> {
         });
         if cached.2 > 0 && cached.1.is_empty() {
             return Err(io::Error::other(
-                "History repaint did not populate its row cache",
+                "History opened without preparing visible rows",
             ));
         }
+        RedrawWindow(list, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         let root = GetAncestor(list, GA_ROOT);
         let mut frame: RECT = zeroed();
         GetWindowRect(root, &mut frame);
@@ -940,6 +947,7 @@ pub(crate) fn verify_populated() -> io::Result<()> {
             let history = history.borrow();
             let state = history.as_ref().expect("history open");
             state.layout_size == cached.0
+                && state.row_cache.entries.len() == cached.1.len()
                 && cached.1.iter().all(|(key, bitmap)| {
                     state
                         .row_cache
@@ -1114,56 +1122,64 @@ impl RowKey {
 impl RowCache {
     /// A window move can invalidate many visible rows. Reuse their fully painted
     /// surfaces rather than recreating GDI+ paths and measuring text on every frame.
-    unsafe fn draw(&mut self, draw: &DRAWITEMSTRUCT, key: RowKey, paint: impl FnOnce(HDC, RECT)) {
+    unsafe fn prepare(
+        &mut self,
+        source: HDC,
+        key: RowKey,
+        paint: &impl Fn(HDC, RECT),
+    ) -> Option<HBITMAP> {
         let bytes = key.bytes();
         if bytes == 0 || bytes > self.budget {
-            paint(draw.hDC, draw.rcItem);
-            return;
+            return None;
         }
         if self.dc.is_null() {
-            self.dc = CreateCompatibleDC(draw.hDC);
+            self.dc = CreateCompatibleDC(source);
         }
         if self.dc.is_null() {
-            paint(draw.hDC, draw.rcItem);
-            return;
+            return None;
         }
-        let (bitmap, cached) = if let Some(position) = self
+        if let Some(position) = self
             .entries
             .iter()
             .position(|(existing, _)| *existing == key)
         {
             let entry = self.entries.remove(position).expect("cached row");
             self.entries.push_back(entry);
-            (entry.1, true)
-        } else {
-            let bitmap = CreateCompatibleBitmap(draw.hDC, key.width, key.height);
-            if bitmap.is_null() {
-                paint(draw.hDC, draw.rcItem);
-                return;
-            }
-            while self.bytes + bytes > self.budget {
-                let Some((old_key, old_bitmap)) = self.entries.pop_front() else {
-                    break;
-                };
-                DeleteObject(old_bitmap);
-                self.bytes -= old_key.bytes();
-            }
-            self.bytes += bytes;
-            self.entries.push_back((key, bitmap));
-            (bitmap, false)
+            return Some(entry.1);
+        }
+        let bitmap = CreateCompatibleBitmap(source, key.width, key.height);
+        if bitmap.is_null() {
+            return None;
+        }
+        while self.bytes + bytes > self.budget {
+            let Some((old_key, old_bitmap)) = self.entries.pop_front() else {
+                break;
+            };
+            DeleteObject(old_bitmap);
+            self.bytes -= old_key.bytes();
+        }
+        let previous = SelectObject(self.dc, bitmap);
+        paint(
+            self.dc,
+            RECT {
+                left: 0,
+                top: 0,
+                right: key.width,
+                bottom: key.height,
+            },
+        );
+        SelectObject(self.dc, previous);
+        self.bytes += bytes;
+        self.entries.push_back((key, bitmap));
+        Some(bitmap)
+    }
+
+    unsafe fn draw(&mut self, draw: &DRAWITEMSTRUCT, key: RowKey, paint: impl Fn(HDC, RECT)) {
+        let Some(bitmap) = self.prepare(draw.hDC, key, &paint) else {
+            paint(draw.hDC, draw.rcItem);
+            return;
         };
         let previous = SelectObject(self.dc, bitmap);
-        if !cached {
-            paint(
-                self.dc,
-                RECT {
-                    left: 0,
-                    top: 0,
-                    right: key.width,
-                    bottom: key.height,
-                },
-            );
-        }
         BitBlt(
             draw.hDC,
             draw.rcItem.left,
@@ -1177,6 +1193,63 @@ impl RowCache {
         );
         SelectObject(self.dc, previous);
     }
+}
+
+/// Prepare the initial viewport, including the partially visible final row,
+/// before its parent is shown. A first window drag then reuses existing surfaces.
+unsafe fn warm_viewport(list: HWND) {
+    let active = HISTORY.with(|history| {
+        history
+            .borrow()
+            .as_ref()
+            .is_some_and(|state| state.row_cache.budget > 0 && !state.records.is_empty())
+    });
+    if !active {
+        return;
+    }
+    let top = SendMessageW(list, LVM_GETTOPINDEX, 0, 0).max(0) as usize;
+    let count = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
+    let page = SendMessageW(list, LVM_GETCOUNTPERPAGE, 0, 0).max(0) as usize + 1;
+    let selected = SendMessageW(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as LPARAM);
+    let mut bounds = RECT {
+        left: LVIR_BOUNDS as i32,
+        ..zeroed()
+    };
+    if SendMessageW(
+        list,
+        LVM_GETITEMRECT,
+        top,
+        &mut bounds as *mut RECT as LPARAM,
+    ) == 0
+    {
+        return;
+    }
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    let dc = GetDC(list);
+    if dc.is_null() {
+        return;
+    }
+    HISTORY.with(|history| {
+        let mut history = history.borrow_mut();
+        let Some(state) = history.as_mut() else {
+            return;
+        };
+        let (font, columns, dpi) = (state.font, state.columns, state.dpi as i32);
+        for index in top..(top + page).min(count).min(state.records.len()) {
+            let key = RowKey {
+                index,
+                width,
+                height,
+                selected: selected == index as isize,
+            };
+            let row = &state.records[index];
+            state.row_cache.prepare(dc, key, &|dc, bounds| {
+                paint_row(dc, bounds, row, columns, font, dpi, key)
+            });
+        }
+    });
+    ReleaseDC(list, dc);
 }
 
 unsafe fn draw_row(draw: &DRAWITEMSTRUCT) {
