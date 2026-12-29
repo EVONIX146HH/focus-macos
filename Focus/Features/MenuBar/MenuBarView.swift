@@ -10,19 +10,28 @@ struct MenuBarView: View {
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
 
     private var presentation: TimerPresentation { timer.presentation }
+    private var isActive: Bool { presentation.state != .ready }
 
     var body: some View {
         VStack(spacing: 9) {
-            TimerModeSelector(timer: timer, language: language)
-            header
+            if isActive {
+                ProjectAndTaskPicker(timer: timer, language: language, compact: true)
+            } else {
+                TimerModeSelector(timer: timer, language: language)
+                header
+            }
 
-            TimerReadout(timer: timer, language: language, fontSize: 62)
-            if presentation.mode == .pomodoro { TimerProgress(timer: timer, language: language) }
-
-            ProjectAndTaskPicker(timer: timer, language: language, compact: true)
+            TimerReadout(
+                timer: timer, language: language, fontSize: 62,
+                showsCaption: isActive && (presentation.state == .paused || presentation.phase != .focus)
+            )
+            if !isActive {
+                if presentation.mode == .pomodoro { TimerProgress(timer: timer, language: language) }
+                ProjectAndTaskPicker(timer: timer, language: language, compact: true)
+            }
             TimerControls(timer: timer, language: language)
                 .disabled(timer.hasPendingSave)
-            if presentation.mode == .pomodoro {
+            if !isActive && presentation.mode == .pomodoro {
                 TimerCycleIndicator(presentation: presentation, language: language)
             }
 

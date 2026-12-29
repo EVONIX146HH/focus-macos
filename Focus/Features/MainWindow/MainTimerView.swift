@@ -10,27 +10,42 @@ struct MainTimerView: View {
 
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
 
     private var presentation: TimerPresentation { timer.presentation }
+    private var isActive: Bool { presentation.state != .ready }
 
     var body: some View {
         VStack(spacing: 0) {
-            titlebar
+            if isActive {
+                // Keep the native window controls clear without adding visual noise.
+                Color.clear.frame(height: 34)
+                    .accessibilityHidden(true)
+            } else {
+                titlebar
+            }
 
             StorageWarning(timer: timer, language: language)
                 .padding(.horizontal, 22)
 
             Spacer(minLength: 8)
 
-            VStack(spacing: 11) {
-                TimerModeSelector(timer: timer, language: language)
-                if presentation.mode == .pomodoro { phaseSelector }
+            VStack(spacing: isActive ? 16 : 11) {
+                if isActive {
+                    ProjectAndTaskPicker(timer: timer, language: language)
+                } else {
+                    TimerModeSelector(timer: timer, language: language)
+                    if presentation.mode == .pomodoro { phaseSelector }
+                }
 
-                TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                TimerReadout(
+                    timer: timer, language: language, fontSize: isActive ? 124 : 108,
+                    showsCaption: presentation.state != .running || presentation.phase != .focus
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
 
-                ProjectAndTaskPicker(timer: timer, language: language)
+                if !isActive { ProjectAndTaskPicker(timer: timer, language: language) }
                 TimerControls(timer: timer, language: language, prominent: true)
                     .disabled(timer.hasPendingSave)
             }
@@ -38,28 +53,37 @@ struct MainTimerView: View {
 
             Spacer(minLength: 10)
 
-            Group {
-                if presentation.mode == .flow {
-                    Label(language.text("flow.noLimit"), systemImage: "infinity")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    HStack(spacing: 15) {
-                        TimerProgress(timer: timer, language: language)
-                        TimerCycleIndicator(presentation: presentation, language: language)
-                            .fixedSize()
-                    }
-                }
+            if !isActive {
+                readyFooter
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 17)
+            } else {
+                Color.clear.frame(height: 17)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 17)
         }
         .foregroundStyle(palette.ink)
         .tint(palette.accent(for: presentation.phase))
         .background { AuroraBackground(phase: presentation.phase) }
         .frame(minWidth: 430, minHeight: 390)
         .ignoresSafeArea(.container, edges: .top)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isActive)
+    }
+
+    @ViewBuilder
+    private var readyFooter: some View {
+        if presentation.mode == .flow {
+            Label(language.text("flow.noLimit"), systemImage: "infinity")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        } else {
+            HStack(spacing: 15) {
+                TimerProgress(timer: timer, language: language)
+                TimerCycleIndicator(presentation: presentation, language: language)
+                    .fixedSize()
+            }
+        }
     }
 
     /// Keep the brand centered in the window, independently of the traffic lights and navigation.

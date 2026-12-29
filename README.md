@@ -79,6 +79,8 @@ xcodebuild -project Focus.xcodeproj -scheme Focus -configuration Release -destin
 xcodebuild -project Focus.xcodeproj -scheme Focus -destination 'platform=macOS' -derivedDataPath DerivedData test
 ```
 
+While a timer is running or paused, the main window and menu-bar popover simplify to the time, current project/task and timer controls. The setup controls return when the timer is ready. Standard window navigation remains available through the app menu.
+
 Select **Flow** to work without a deadline. The timer counts upward, and sessions end when you press the stop button. The elapsed active time is recorded in History and contributes to Crystal analytics and goals; Flow sessions do not advance the Pomodoro cycle.
 
 Choose a project from the project pill before starting a focus session. **New Project…** creates a project; **Manage Projects** edits, archives or restores it. During a focus session the project remains fixed, including during pauses. You can change projects during a break or after ending the current session. Select a project to reveal its task picker. Create, select, rename, complete or reopen a task; the selected task is locked during a focus session and its history survives completion. Crystal lets you expand a project and inspect individual tasks or their time breakdown.

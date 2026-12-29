@@ -22,7 +22,9 @@ struct ProjectAndTaskPicker: View {
     var compact = false
 
     var body: some View {
-        if let project = timer.selectedProject {
+        if timer.presentation.state != .ready && !timer.canSelectProject {
+            ActiveTimerContext(timer: timer, language: language, compact: compact)
+        } else if let project = timer.selectedProject {
             if compact {
                 VStack(spacing: 6) {
                     ProjectPicker(timer: timer, language: language)
@@ -37,6 +39,60 @@ struct ProjectAndTaskPicker: View {
         } else {
             ProjectPicker(timer: timer, language: language)
         }
+    }
+}
+
+private struct ActiveTimerContext: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    let compact: Bool
+
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+    private var projectName: String { timer.selectedProject?.name ?? language.text("project.none") }
+
+    var body: some View {
+        Group {
+            if compact {
+                VStack(spacing: 5) {
+                    projectLabel
+                    if let task = timer.selectedTask { taskLabel(task) }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    projectLabel
+                    if let task = timer.selectedTask {
+                        Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+                        taskLabel(task)
+                    }
+                }
+            }
+        }
+        .font(.system(size: compact ? 12 : 14, weight: .medium))
+        .foregroundStyle(palette.ink.opacity(0.9))
+        .lineLimit(1)
+    }
+
+    private var projectLabel: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(timer.selectedProject?.color.swatch ?? palette.ink.opacity(0.35))
+                .frame(width: 8, height: 8)
+            Text(projectName)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(language.text("history.project"))
+        .accessibilityValue(projectName)
+        .help(projectName)
+    }
+
+    private func taskLabel(_ task: FocusTask) -> some View {
+        Label(task.name, systemImage: "checklist")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(language.text("task.title"))
+            .accessibilityValue(task.name)
+            .help(task.name)
     }
 }
 

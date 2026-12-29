@@ -48,6 +48,17 @@ struct TimerReadout: View {
     let language: LanguageSettings
     let fontSize: CGFloat
     var showsCaption = false
+    private var caption: String {
+        let presentation = timer.presentation
+        switch presentation.state {
+        case .paused: return language.text("phase.paused")
+        case .running: return presentation.mode == .flow ? language.text("flow.elapsed") : language.phase(presentation.phase)
+        case .ready: return presentation.mode == .flow
+            ? language.text("flow.elapsed")
+            : language.text("timer.duration", presentation.durationSeconds / 60)
+        }
+    }
+
     var body: some View {
         let timeText = timer.snapshot.timeText
         VStack(spacing: 4) {
@@ -59,11 +70,7 @@ struct TimerReadout: View {
                 .accessibilityLabel(language.text(timer.presentation.mode == .flow ? "flow.elapsed" : "timer.remaining"))
                 .accessibilityValue(timeText)
             if showsCaption {
-                Text(timer.presentation.state == .paused
-                     ? language.text("phase.paused")
-                     : timer.presentation.mode == .flow
-                         ? language.text("flow.elapsed")
-                         : language.text("timer.duration", timer.presentation.durationSeconds / 60))
+                Text(caption)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
