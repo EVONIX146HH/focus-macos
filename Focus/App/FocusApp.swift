@@ -135,9 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .toggle: self.timerController?.toggle()
             case .reset: self.timerController?.reset()
             case .skip: self.timerController?.skip()
-            case .openMenu:
-                NSApplication.shared.activate()
-                self.menuBarController?.showPopover()
+            case .openMenu: self.menuBarController?.showPopover()
             case .analytics: self.workspaceWindowController?.showAnalytics()
             case .settings: self.workspaceWindowController?.showSettings()
             }
@@ -183,6 +181,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        if isBenchmark, let index = arguments.firstIndex(of: "--benchmark-live-space-report"),
+           arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            // Deliberately keep this one process running while a separate test
+            // window enters full screen. This path is used only by the diagnostic.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.menuBarController?.showPopover()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, let report = self.menuBarController?.benchmarkPositionReport else { return }
+                let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown"
+                try? "Before transition: PID \(ProcessInfo.processInfo.processIdentifier), frontmost \(front)\n\(report)\n".write(to: url, atomically: true, encoding: .utf8)
+                self.menuBarController?.closePopover()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
+                self?.menuBarController?.showPopover()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) { [weak self] in
+                if let report = self?.menuBarController?.benchmarkPositionReport {
+                    let previous = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown"
+                    try? (previous + "After transition: PID \(ProcessInfo.processInfo.processIdentifier), frontmost \(front)\n\(report)\n").write(to: url, atomically: true, encoding: .utf8)
+                }
+                NSApplication.shared.terminate(nil)
+            }
+        }
+
         // A local visual diagnostic of the app's own isolated view, never the desktop.
         if isBenchmark, let index = arguments.firstIndex(of: "--benchmark-render"),
            arguments.indices.contains(index + 1) {
@@ -220,6 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self,
             selector: #selector(didWake),
             name: NSWorkspace.didWakeNotification,
+            object: workspace
+        )
+        workspace.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeSpaceChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
             object: workspace
         )
     }
@@ -303,6 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let benchmarkDatabaseURL {
             try? FileManager.default.removeItem(at: benchmarkDatabaseURL)
         }
+    }
+
+    @objc private func activeSpaceChanged(_ notification: Notification) {
+        menuBarController?.closePopover()
     }
 
     @objc private func willSleep(_ notification: Notification) {

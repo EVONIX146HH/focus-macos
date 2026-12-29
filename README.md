@@ -157,7 +157,7 @@ open -n ~/Applications/Luma.app --args --verify-completion-sound /tmp/luma-sound
 open -n ~/Applications/Luma.app --args --benchmark-popover --benchmark-position-report /tmp/luma-position-report.txt
 ```
 
-The first command completes a one-second focus interval and break against an in-memory database, with banners disabled. It records playback start and completion callback count, then exits. The second reports the native popover window and status-item frames. Both use isolated preferences and do not access personal session history.
+The first command completes a one-second focus interval and break against an in-memory database, with banners disabled. It records playback start and completion callback count, then exits. The second reports the native popover window and status-item frames. Both use isolated preferences and do not access personal session history. To check a Space transition without restarting Luma, run `open -n ~/Applications/Luma.app --args --benchmark-idle --benchmark-live-space-report /tmp/luma-space-report.txt` and enter a full-screen window after the first report appears. The second sample is recorded by the same process.
 
 ## Visual diagnostic
 
@@ -306,3 +306,7 @@ Release measurement using the same isolated benchmark procedure. Idle remained a
 ### 0.7.4 (Centered brand and phase accents)
 
 The native layout benchmark during both short and long breaks measured a 0.25 pt horizontal center offset and a 1 pt row offset alongside the native window controls. Idle used 16 MB physical memory and 0.0% CPU; a running short break used 17–18 MB and 1.2–1.4% CPU (1.3% average). Both ran in accessory mode using isolated preferences.
+
+### 0.7.5 (Full-screen menu-bar popover)
+
+The native popover is configured to join all Spaces and other applications' full-screen Spaces. It closes when the active Space changes and reopens without activating the full Luma application. The same-process diagnostic confirmed that both the pre-transition and full-screen popovers were in their active Space, with the original 0.5 pt gap to the status item. All 37 tests passed. Idle used 17 MB and 0.0% CPU. The running menu-bar timer used 18 MB and averaged 1.5% CPU.

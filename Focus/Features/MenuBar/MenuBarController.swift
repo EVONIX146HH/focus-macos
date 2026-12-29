@@ -109,14 +109,27 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     @objc private func togglePopover() {
         if let popover, popover.isShown {
-            popover.performClose(nil)
+            if let window = popover.contentViewController?.view.window, !window.isOnActiveSpace {
+                configurePopoverSpace(popover)
+                window.orderFrontRegardless()
+            } else {
+                popover.performClose(nil)
+            }
             return
         }
         showPopover()
     }
 
     func showPopover() {
-        guard popover == nil, let button = statusItem.button else { return }
+        guard let button = statusItem.button else { return }
+        if let popover, popover.isShown {
+            configurePopoverSpace(popover)
+            if let window = popover.contentViewController?.view.window, !window.isOnActiveSpace {
+                window.orderFrontRegardless()
+            }
+            return
+        }
+        popover = nil
         timer.refresh()
         button.setAccessibilityLabel(language.text("menu.accessibility"))
 
@@ -142,8 +155,32 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         DispatchQueue.main.async { [weak self, weak popover] in
             guard let self, let popover, self.popover === popover else { return }
             if !popover.isShown { self.popover = nil }
-            else { self.alignPopoverToStatusItem() }
+            else { self.prepareShownPopover(popover) }
         }
+    }
+
+    /// The status-item popover must be able to join another app's full-screen Space.
+    private func configurePopoverSpace(_ popover: NSPopover) {
+        guard let window = popover.contentViewController?.view.window else { return }
+        let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .transient, .ignoresCycle]
+        if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
+        if window.level.rawValue < NSWindow.Level.floating.rawValue { window.level = .floating }
+    }
+
+    private func prepareShownPopover(_ popover: NSPopover) {
+        configurePopoverSpace(popover)
+        if let window = popover.contentViewController?.view.window, !window.isOnActiveSpace {
+            window.orderFrontRegardless()
+        }
+        alignPopoverToStatusItem()
+    }
+
+    func closePopover() {
+        popover?.performClose(nil)
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        if let showing = notification.object as? NSPopover { configurePopoverSpace(showing) }
     }
 
     /// On some macOS layouts the native window includes an unexpectedly large offset.
@@ -160,14 +197,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidShow(_ notification: Notification) {
-        alignPopoverToStatusItem()
+        if let showing = notification.object as? NSPopover { prepareShownPopover(showing) }
     }
 
     var benchmarkPositionReport: String {
         guard let button = statusItem.button, let anchorWindow = button.window else { return "Status item unavailable" }
         let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
         guard let panel = popover?.contentViewController?.view.window else { return "Status item: \(anchor); popover unavailable" }
-        return "Status item: \(anchor); popover: \(panel.frame); vertical gap: \(anchor.minY - panel.frame.maxY) pt"
+        return "Status item: \(anchor); popover: \(panel.frame); vertical gap: \(anchor.minY - panel.frame.maxY) pt; active Space: \(panel.isOnActiveSpace); can join all Spaces: \(panel.collectionBehavior.contains(.canJoinAllSpaces)); can join other applications: \(panel.collectionBehavior.contains(.canJoinAllApplications))"
     }
 
     var benchmarkContentView: NSView {
