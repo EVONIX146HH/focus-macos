@@ -105,6 +105,8 @@ enum LumaAppearance: String, Codable, Hashable, CaseIterable, Sendable {
 }
 
 struct FocusPreferences: Codable, Equatable, Sendable {
+    var dailyGoalMinutes = 0
+    var weeklyGoalMinutes = 0
     var intervals = IntervalPreferences()
     var notifications = NotificationPreferences()
     var shortcuts: [ShortcutAction: KeyShortcut] = [:]
@@ -114,11 +116,13 @@ struct FocusPreferences: Codable, Equatable, Sendable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case intervals, notifications, shortcuts, theme, appearance
+        case intervals, notifications, shortcuts, theme, appearance, dailyGoalMinutes, weeklyGoalMinutes
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        dailyGoalMinutes = try values.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? 0
+        weeklyGoalMinutes = try values.decodeIfPresent(Int.self, forKey: .weeklyGoalMinutes) ?? 0
         intervals = try values.decodeIfPresent(IntervalPreferences.self, forKey: .intervals) ?? IntervalPreferences()
         notifications = try values.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? NotificationPreferences()
         shortcuts = try values.decodeIfPresent([ShortcutAction: KeyShortcut].self, forKey: .shortcuts) ?? [:]
@@ -129,6 +133,8 @@ struct FocusPreferences: Codable, Equatable, Sendable {
     var normalized: Self {
         var result = self
         result.intervals = intervals.normalized
+        result.dailyGoalMinutes = min(1440, max(0, dailyGoalMinutes))
+        result.weeklyGoalMinutes = min(10080, max(0, weeklyGoalMinutes))
         for action in ShortcutAction.allCases {
             guard let shortcut = result.shortcuts[action], shortcut.isValid else {
                 result.shortcuts.removeValue(forKey: action)

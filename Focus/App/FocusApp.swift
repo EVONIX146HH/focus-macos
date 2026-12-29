@@ -54,6 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let language = LanguageSettings(defaults: defaults)
         let preferences = PreferencesStore(defaults: defaults)
         if isBenchmark {
+            if arguments.contains("--benchmark-goals") {
+                preferences.update {
+                    $0.dailyGoalMinutes = 90
+                    $0.weeklyGoalMinutes = 180
+                }
+            }
             if let index = arguments.firstIndex(of: "--benchmark-language"), arguments.indices.contains(index + 1),
                let selection = AppLanguage(rawValue: arguments[index + 1]) {
                 language.select(selection)

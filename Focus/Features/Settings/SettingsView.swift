@@ -16,7 +16,7 @@ struct SettingsView: View {
     @State private var shortcutError: ShortcutAssignmentResult?
 
     private enum SettingsTab: String, Hashable {
-        case general, timer, notifications, shortcuts
+        case general, timer, goals, notifications, shortcuts
     }
 
     var body: some View {
@@ -24,6 +24,7 @@ struct SettingsView: View {
             Picker(language.text("settings.title"), selection: $tab) {
                 Text(language.text("settings.general")).tag(SettingsTab.general)
                 Text(language.text("settings.timer")).tag(SettingsTab.timer)
+                Text(language.text("settings.goals")).tag(SettingsTab.goals)
                 Text(language.text("settings.notifications")).tag(SettingsTab.notifications)
                 Text(language.text("settings.shortcuts")).tag(SettingsTab.shortcuts)
             }
@@ -36,6 +37,7 @@ struct SettingsView: View {
                 switch tab {
                 case .general: general
                 case .timer: timer
+                case .goals: goals
                 case .notifications: notificationSettings
                 case .shortcuts: shortcuts
                 }
@@ -171,6 +173,20 @@ struct SettingsView: View {
                 Button(language.text("settings.timer.defaults")) {
                     preferences.update { $0.intervals = IntervalPreferences() }
                 }
+            }
+        }
+    }
+
+    private var goals: some View {
+        SettingsPage {
+            SettingsPanel(language.text("settings.goals")) {
+                numberRow("goals.daily", binding: binding(\.dailyGoalMinutes),
+                          range: 0...1440, unit: "settings.minutes")
+                numberRow("goals.weekly", binding: binding(\.weeklyGoalMinutes),
+                          range: 0...10080, unit: "settings.minutes")
+                Text(language.text("goals.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

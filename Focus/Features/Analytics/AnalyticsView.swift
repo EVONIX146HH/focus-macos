@@ -23,6 +23,7 @@ private struct CrystalSurface: ViewModifier {
 struct AnalyticsView: View {
     let timer: TimerController
     let language: LanguageSettings
+    let preferences: PreferencesStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumaTheme) private var theme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
@@ -61,6 +62,9 @@ struct AnalyticsView: View {
                         }
                     } else if let report {
                         metricCards(report)
+                        if filter == .all, let goal = goalDuration(for: report.period) {
+                            goalCard(duration: report.totalDuration, goal: goal, period: report.period)
+                        }
                         HStack(alignment: .top, spacing: 12) {
                             chart(report)
                                 .frame(maxWidth: .infinity)
@@ -218,6 +222,34 @@ struct AnalyticsView: View {
 
     private func navigate(_ direction: Int) {
         selection.navigate(direction, now: Date(), calendar: calendar)
+    }
+
+    private func goalDuration(for period: AnalyticsPeriod) -> TimeInterval? {
+        let minutes: Int
+        switch period {
+        case .day: minutes = preferences.value.dailyGoalMinutes
+        case .week: minutes = preferences.value.weeklyGoalMinutes
+        case .month, .year: return nil
+        }
+        return minutes > 0 ? TimeInterval(minutes * 60) : nil
+    }
+
+    private func goalCard(duration: TimeInterval, goal: TimeInterval, period: AnalyticsPeriod) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label(language.text(period == .day ? "goals.daily" : "goals.weekly"),
+                      systemImage: duration >= goal ? "checkmark.circle.fill" : "target")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(language.text("goals.progress", language.duration(duration), language.duration(goal)))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(duration, goal), total: goal)
+                .tint(palette.focus)
+                .accessibilityLabel(language.text(period == .day ? "goals.daily" : "goals.weekly"))
+        }
+        .modifier(CrystalSurface())
     }
 
     private func metricCards(_ report: AnalyticsReport) -> some View {

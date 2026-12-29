@@ -11,9 +11,13 @@ final class PreferencesTests: XCTestCase {
             XCTAssertEqual(preferences.value.intervals, IntervalPreferences())
             XCTAssertFalse(preferences.value.notifications.enabled)
             XCTAssertTrue(preferences.value.shortcuts.isEmpty)
+            XCTAssertEqual(preferences.value.dailyGoalMinutes, 0)
+            XCTAssertEqual(preferences.value.weeklyGoalMinutes, 0)
 
             let shortcut = KeyShortcut(keyCode: 49, modifiers: [.control, .command], keyLabel: "Space")
             preferences.update {
+                $0.dailyGoalMinutes = 150
+                $0.weeklyGoalMinutes = 20000
                 $0.intervals.focusMinutes = 90
                 $0.intervals.shortBreakMinutes = 0
                 $0.intervals.sessionsPerCycle = 30
@@ -25,6 +29,8 @@ final class PreferencesTests: XCTestCase {
                 )
             }
             let restored = PreferencesStore(defaults: defaults)
+            XCTAssertEqual(restored.value.dailyGoalMinutes, 150)
+            XCTAssertEqual(restored.value.weeklyGoalMinutes, 10080)
             XCTAssertEqual(restored.value.intervals.focusMinutes, 90)
             XCTAssertEqual(restored.value.intervals.shortBreakMinutes, 1)
             XCTAssertEqual(restored.value.intervals.sessionsPerCycle, 20)
@@ -45,11 +51,15 @@ final class PreferencesTests: XCTestCase {
             var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
             object.removeValue(forKey: "theme")
             object.removeValue(forKey: "appearance")
+            object.removeValue(forKey: "dailyGoalMinutes")
+            object.removeValue(forKey: "weeklyGoalMinutes")
             object["intervals"] = ["focusMinutes": 50, "shortBreakMinutes": 5, "longBreakMinutes": 15, "sessionsPerCycle": 4]
             defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: "focus.preferences.v1")
             let preferences = PreferencesStore(defaults: defaults)
             XCTAssertEqual(preferences.value.theme, .solar)
             XCTAssertEqual(preferences.value.appearance, .system)
+            XCTAssertEqual(preferences.value.dailyGoalMinutes, 0)
+            XCTAssertEqual(preferences.value.weeklyGoalMinutes, 0)
             XCTAssertEqual(preferences.value.intervals.focusMinutes, 50)
             for theme in LumaTheme.allCases {
                 preferences.update { $0.theme = theme; $0.appearance = .dark }

@@ -156,3 +156,9 @@
 "settings.sound.detail" = "Plays at the end of each focus or break interval, independently of notification banners.";
 "settings.sound.testFocus" = "Test focus sound";
 "settings.sound.testBreak" = "Test break sound";
+
+"settings.goals" = "Focus goals";
+"goals.daily" = "Daily goal";
+"goals.weekly" = "Weekly goal";
+"goals.detail" = "Set a goal in minutes, or enter 0 to disable it. Progress uses saved focus time across all projects.";
+"goals.progress" = "%1$@ / %2$@";
