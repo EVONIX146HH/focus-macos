@@ -36,19 +36,14 @@ struct MainTimerView: View {
                 if isActive {
                     ProjectAndTaskPicker(timer: timer, language: language)
                 } else {
-                    HStack(spacing: 12) {
-                        TimerModeSelector(timer: timer, language: language)
-                        if presentation.mode == .pomodoro {
-                            TimerPresetPicker(preferences: preferences, language: language)
-                                .disabled(timer.hasPendingSave)
-                        }
-                    }
+                    TimerModeSelector(timer: timer, language: language)
                     if presentation.mode == .pomodoro { phaseSelector }
                 }
 
                 TimerReadout(
                     timer: timer, language: language, fontSize: isActive ? 124 : 108,
-                    showsCaption: presentation.state != .running || presentation.phase != .focus
+                    showsCaption: presentation.state != .running || presentation.phase != .focus,
+                    presetPreferences: preferences
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
 

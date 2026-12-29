@@ -47,11 +47,17 @@ struct TimerPresetPicker: View {
     let preferences: PreferencesStore
     let language: LanguageSettings
     var maxLabelWidth: CGFloat = 145
+    var inline = false
 
     private var activePreset: TimerPreset? { preferences.value.activePreset }
     private var currentName: String { activePreset?.name ?? language.text("preset.custom") }
 
     var body: some View {
+        if inline { menu.tint(.secondary) }
+        else { menu }
+    }
+
+    private var menu: some View {
         Menu {
             ForEach(TimerPreset.builtIns) { preset in
                 presetButton(preset, builtIn: true)
@@ -63,10 +69,18 @@ struct TimerPresetPicker: View {
                 }
             }
         } label: {
-            Label(currentName, systemImage: "slider.horizontal.3")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
+            Group {
+                if inline {
+                    Text(currentName)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label(currentName, systemImage: "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.tail)
         }
         .menuStyle(.borderlessButton)
         .frame(maxWidth: maxLabelWidth)
@@ -92,6 +106,7 @@ struct TimerReadout: View {
     let language: LanguageSettings
     let fontSize: CGFloat
     var showsCaption = false
+    var presetPreferences: PreferencesStore? = nil
     private var caption: String {
         let presentation = timer.presentation
         switch presentation.state {
@@ -114,9 +129,15 @@ struct TimerReadout: View {
                 .accessibilityLabel(language.text(timer.presentation.mode == .flow ? "flow.elapsed" : "timer.remaining"))
                 .accessibilityValue(timeText)
             if showsCaption {
-                Text(caption)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                if timer.presentation.state == .ready, timer.presentation.mode == .pomodoro,
+                   let presetPreferences {
+                    TimerPresetPicker(preferences: presetPreferences, language: language, inline: true)
+                        .disabled(timer.hasPendingSave)
+                } else {
+                    Text(caption)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
 

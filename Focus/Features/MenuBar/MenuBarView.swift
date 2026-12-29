@@ -75,7 +75,7 @@ struct MenuBarView: View {
                 .font(.headline)
             Spacer()
             if presentation.mode == .pomodoro {
-                TimerPresetPicker(preferences: preferences, language: language, maxLabelWidth: 112)
+                TimerPresetPicker(preferences: preferences, language: language, maxLabelWidth: 112, inline: true)
                     .disabled(timer.hasPendingSave)
             } else {
                 Text(language.text("flow.noLimit.short"))
