@@ -76,6 +76,12 @@ final class LanguageSettings {
         return text("history.duration.seconds", seconds)
     }
 
+    func presetSummary(_ preset: TimerPreset) -> String {
+        let values = preset.intervals
+        return text("preset.summary", values.focusMinutes, values.shortBreakMinutes,
+                    values.longBreakMinutes, values.sessionsPerCycle)
+    }
+
     func phase(_ phase: TimerPhase) -> String {
         switch phase {
         case .focus: text("phase.focus")

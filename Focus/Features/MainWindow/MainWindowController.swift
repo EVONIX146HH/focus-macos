@@ -36,7 +36,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
 
         let hosting = NSHostingController(rootView: LumaThemeHost(preferences: preferences) { MainTimerView(
-            timer: timer, language: language, openHistory: openHistory,
+            timer: timer, language: language, preferences: preferences, openHistory: openHistory,
             openAnalytics: openAnalytics, openSettings: openSettings
         ) })
         let window = NSWindow(

@@ -203,3 +203,15 @@
 "task.completedName" = "%@ (выполнена)";
 "task.error.project" = "Выберите задачу выбранного проекта.";
 "analytics.byTask" = "По задачам";
+
+"preset.section" = "Пресеты";
+"preset.current" = "Пресет";
+"preset.custom" = "Свой режим";
+"preset.summary" = "%d / %d / %d мин · %d сесс.";
+"preset.new" = "Новый пресет…";
+"preset.editor.new" = "Новый пресет";
+"preset.edit" = "Редактировать пресет";
+"preset.name" = "Название";
+"preset.delete" = "Удалить пресет";
+"preset.delete.title" = "Удалить этот пресет?";
+"preset.delete.detail" = "«%@» будет удалён. Текущие параметры таймера сохранятся.";

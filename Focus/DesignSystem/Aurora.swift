@@ -43,6 +43,50 @@ struct TimerModeSelector: View {
     }
 }
 
+struct TimerPresetPicker: View {
+    let preferences: PreferencesStore
+    let language: LanguageSettings
+    var maxLabelWidth: CGFloat = 145
+
+    private var activePreset: TimerPreset? { preferences.value.activePreset }
+    private var currentName: String { activePreset?.name ?? language.text("preset.custom") }
+
+    var body: some View {
+        Menu {
+            ForEach(TimerPreset.builtIns) { preset in
+                presetButton(preset, builtIn: true)
+            }
+            if !preferences.value.customPresets.isEmpty {
+                Divider()
+                ForEach(preferences.value.customPresets) { preset in
+                    presetButton(preset, builtIn: false)
+                }
+            }
+        } label: {
+            Label(currentName, systemImage: "slider.horizontal.3")
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .menuStyle(.borderlessButton)
+        .frame(maxWidth: maxLabelWidth)
+        .accessibilityLabel(language.text("preset.current"))
+        .accessibilityValue(currentName)
+        .help(language.text("preset.current"))
+    }
+
+    private func presetButton(_ preset: TimerPreset, builtIn: Bool) -> some View {
+        let summary = language.presetSummary(preset)
+        let title = builtIn ? summary : "\(preset.name) · \(summary)"
+        return Button {
+            preferences.applyPreset(preset.id)
+        } label: {
+            if activePreset?.id == preset.id { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
+    }
+}
+
 struct TimerReadout: View {
     let timer: TimerController
     let language: LanguageSettings

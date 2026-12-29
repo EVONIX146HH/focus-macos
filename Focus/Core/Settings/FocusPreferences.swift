@@ -33,6 +33,22 @@ struct IntervalPreferences: Codable, Equatable, Sendable {
     }
 }
 
+struct TimerPreset: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    var name: String
+    var intervals: IntervalPreferences
+
+    static let builtIns = [
+        TimerPreset(id: "classic", name: "25 / 5", intervals: IntervalPreferences()),
+        TimerPreset(id: "extended", name: "50 / 10", intervals: IntervalPreferences(
+            focusMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 20, sessionsPerCycle: 3
+        )),
+        TimerPreset(id: "deep", name: "90 / 20", intervals: IntervalPreferences(
+            focusMinutes: 90, shortBreakMinutes: 20, longBreakMinutes: 30, sessionsPerCycle: 2
+        ))
+    ]
+}
+
 struct NotificationPreferences: Codable, Equatable, Sendable {
     var enabled = false
     var focusFinished = true
@@ -108,6 +124,8 @@ struct FocusPreferences: Codable, Equatable, Sendable {
     var dailyGoalMinutes = 0
     var weeklyGoalMinutes = 0
     var intervals = IntervalPreferences()
+    var customPresets: [TimerPreset] = []
+    var selectedPresetID: String? = nil
     var notifications = NotificationPreferences()
     var shortcuts: [ShortcutAction: KeyShortcut] = [:]
     var theme: LumaTheme = .solar
@@ -115,8 +133,19 @@ struct FocusPreferences: Codable, Equatable, Sendable {
 
     init() {}
 
+    var presets: [TimerPreset] { TimerPreset.builtIns + customPresets }
+
+    var activePreset: TimerPreset? {
+        if let selectedPresetID,
+           let selected = presets.first(where: { $0.id == selectedPresetID && $0.intervals == intervals }) {
+            return selected
+        }
+        return presets.first { $0.intervals == intervals }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case intervals, notifications, shortcuts, theme, appearance, dailyGoalMinutes, weeklyGoalMinutes
+        case customPresets, selectedPresetID
     }
 
     init(from decoder: Decoder) throws {
@@ -124,6 +153,8 @@ struct FocusPreferences: Codable, Equatable, Sendable {
         dailyGoalMinutes = try values.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? 0
         weeklyGoalMinutes = try values.decodeIfPresent(Int.self, forKey: .weeklyGoalMinutes) ?? 0
         intervals = try values.decodeIfPresent(IntervalPreferences.self, forKey: .intervals) ?? IntervalPreferences()
+        customPresets = (try? values.decode([TimerPreset].self, forKey: .customPresets)) ?? []
+        selectedPresetID = try? values.decode(String.self, forKey: .selectedPresetID)
         notifications = try values.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? NotificationPreferences()
         shortcuts = try values.decodeIfPresent([ShortcutAction: KeyShortcut].self, forKey: .shortcuts) ?? [:]
         theme = (try? values.decode(LumaTheme.self, forKey: .theme)) ?? .solar
@@ -133,6 +164,18 @@ struct FocusPreferences: Codable, Equatable, Sendable {
     var normalized: Self {
         var result = self
         result.intervals = intervals.normalized
+        var seen = Set(TimerPreset.builtIns.map(\.id))
+        result.customPresets = customPresets.compactMap { preset in
+            var preset = preset
+            preset.name = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !preset.name.isEmpty, !preset.id.isEmpty, seen.insert(preset.id).inserted else { return nil }
+            preset.intervals = preset.intervals.normalized
+            return preset
+        }
+        if let selectedID = result.selectedPresetID,
+           !result.presets.contains(where: { $0.id == selectedID && $0.intervals == result.intervals }) {
+            result.selectedPresetID = nil
+        }
         result.dailyGoalMinutes = min(1440, max(0, dailyGoalMinutes))
         result.weeklyGoalMinutes = min(10080, max(0, weeklyGoalMinutes))
         for action in ShortcutAction.allCases {
@@ -164,6 +207,47 @@ final class PreferencesStore {
         value = (defaults?.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(FocusPreferences.self, from: $0) }
             ?? FocusPreferences()).normalized
+    }
+
+    func applyPreset(_ id: String) {
+        guard let preset = value.presets.first(where: { $0.id == id }) else { return }
+        update {
+            $0.intervals = preset.intervals
+            $0.selectedPresetID = preset.id
+        }
+    }
+
+    @discardableResult
+    func savePreset(id: String? = nil, name: String, intervals: IntervalPreferences) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return false }
+        let preset = TimerPreset(id: id ?? UUID().uuidString, name: name, intervals: intervals.normalized)
+        if let id {
+            guard let index = value.customPresets.firstIndex(where: { $0.id == id }) else { return false }
+            let isActive = value.activePreset?.id == id
+            update {
+                $0.customPresets[index] = preset
+                if isActive {
+                    $0.intervals = preset.intervals
+                    $0.selectedPresetID = preset.id
+                }
+            }
+        } else {
+            update {
+                $0.customPresets.append(preset)
+                $0.intervals = preset.intervals
+                $0.selectedPresetID = preset.id
+            }
+        }
+        return true
+    }
+
+    func removePreset(_ id: String) {
+        guard value.customPresets.contains(where: { $0.id == id }) else { return }
+        update {
+            $0.customPresets.removeAll { $0.id == id }
+            if $0.selectedPresetID == id { $0.selectedPresetID = nil }
+        }
     }
 
     func update(_ change: (inout FocusPreferences) -> Void) {

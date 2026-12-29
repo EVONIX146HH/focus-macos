@@ -203,3 +203,15 @@
 "task.completedName" = "%@ (completed)";
 "task.error.project" = "Choose a task belonging to the selected project.";
 "analytics.byTask" = "By task";
+
+"preset.section" = "Presets";
+"preset.current" = "Preset";
+"preset.custom" = "Custom";
+"preset.summary" = "%d / %d / %d min · %d sessions";
+"preset.new" = "New preset…";
+"preset.editor.new" = "New preset";
+"preset.edit" = "Edit preset";
+"preset.name" = "Name";
+"preset.delete" = "Delete preset";
+"preset.delete.title" = "Delete this preset?";
+"preset.delete.detail" = "“%@” will be removed. The current timer durations will be kept.";

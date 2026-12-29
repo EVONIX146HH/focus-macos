@@ -51,6 +51,7 @@ All screenshots show Luma 0.7.4 in Solar Dark with demonstration projects and sa
 ## Features
 
 - Configurable focus, short break and long break durations (25/5/15 minutes by default), with a configurable number of focus sessions per cycle (four by default).
+- Quickly switch among built-in 25/5, 50/10 and 90/20 presets or save custom named presets with their own intervals and cycles.
 - Start, pause, resume, reset, skip, and select an interval before starting.
 - Flow Mode stopwatch for open-ended focus sessions, with pause/resume and manual completion, available in the main window and menu-bar popover.
 - An Aurora timer window and compact menu-bar popover with native Liquid Glass controls.
@@ -105,7 +106,7 @@ Run `bash Scripts/build-release.sh dist` from the repository root to test, build
 
 Click Open Luma in the menu-bar popover, then the gear in the full timer window. The application menu also offers Settings (⌘,). General offers three theme previews and an appearance mode picker. Theme changes apply immediately to open windows, the menu-bar timer, and the running Dock icon. The installed Finder icon always uses the Solar logo. All themes share the same Solar timer layout and menu-bar pill shape, and settings panels use the selected palette. The timer background, project picker, phase selector, progress and controls use the focus or break accent for the current phase.
 
-- **Timer:** change interval minutes and the number of focus sessions before a long break. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
+- **Timer:** choose a built-in preset or create, edit and delete custom presets. The ready Pomodoro timer provides a quick preset menu. Manual changes to interval minutes and the number of focus sessions before a long break use the current values without overwriting a saved preset. Settings take effect immediately when the timer is ready; a running or paused interval keeps its original duration, including after relaunch. Its saved actual focus time is not changed.
 - **Goals:** set daily and weekly focus targets in minutes (0 disables a target). Crystal shows goal progress for the selected day or week in All Projects, using confirmed active focus time.
 - **Notifications:** choose focus/break completion banners and send a test notification. The app requests banner permission only when explicitly enabled. Completion sound is independent of banners and defaults to on. The focus alert uses the macOS Glass sound, and a break uses Ping. Test either sound in Settings. Skipped and reset intervals do not generate completion alerts.
 - **Shortcuts:** record a combination for Start/Pause, Reset, Skip, the menu-bar timer, Analytics or Settings. Shortcuts are initially unassigned. Duplicate or unavailable combinations are rejected. System-wide hot keys use Carbon registration without an accessibility event tap.

@@ -144,7 +144,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.delegate = self
         let hosting = NSHostingController(
             rootView: LumaThemeHost(preferences: preferences) { MenuBarView(
-                timer: timer, language: language,
+                timer: timer, language: language, preferences: preferences,
                 openMainWindow: { [weak self] in
                     self?.popover?.performClose(nil)
                     self?.openMainWindow()
@@ -216,7 +216,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         if let view = popover?.contentViewController?.view { return view }
         // If a status item is hidden by a crowded menu bar, render its own content separately.
         let view = NSHostingView(rootView: LumaThemeHost(preferences: preferences) {
-            MenuBarView(timer: timer, language: language, openMainWindow: {})
+            MenuBarView(timer: timer, language: language, preferences: preferences, openMainWindow: {})
         })
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         return view

@@ -14,6 +14,8 @@ struct SettingsView: View {
 
     @State private var tab: SettingsTab = .general
     @State private var shortcutError: ShortcutAssignmentResult?
+    @State private var presetEditor: PresetEditorSelection?
+    @State private var deletingPreset: TimerPreset?
 
     private enum SettingsTab: String, Hashable {
         case general, timer, goals, notifications, shortcuts
@@ -66,6 +68,18 @@ struct SettingsView: View {
         }
         .onChange(of: tab) { _, next in
             if next != .shortcuts { hotKeys.resumeAfterRecording() }
+        }
+        .sheet(item: $presetEditor) { selection in
+            PresetEditor(preferences: preferences, language: language, preset: selection.preset)
+        }
+        .alert(language.text("preset.delete.title"), isPresented: Binding(
+            get: { deletingPreset != nil },
+            set: { if !$0 { deletingPreset = nil } }
+        ), presenting: deletingPreset) { preset in
+            Button(language.text("preset.delete"), role: .destructive) { preferences.removePreset(preset.id) }
+            Button(language.text("common.cancel"), role: .cancel) {}
+        } message: { preset in
+            Text(language.text("preset.delete.detail", preset.name))
         }
     }
 
@@ -156,6 +170,37 @@ struct SettingsView: View {
 
     private var timer: some View {
         SettingsPage {
+            SettingsPanel(language.text("preset.section")) {
+                LabeledContent(language.text("preset.current")) {
+                    TimerPresetPicker(preferences: preferences, language: language, maxLabelWidth: 220)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(preferences.value.customPresets) { preset in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(preset.name).font(.body.weight(.medium)).lineLimit(1)
+                            Text(language.presetSummary(preset)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            presetEditor = PresetEditorSelection(preset: preset)
+                        } label: { Image(systemName: "pencil") }
+                        .help(language.text("preset.edit"))
+                        .accessibilityLabel(language.text("preset.edit"))
+                        Button {
+                            deletingPreset = preset
+                        } label: { Image(systemName: "trash") }
+                        .help(language.text("preset.delete"))
+                        .accessibilityLabel(language.text("preset.delete"))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Button {
+                    presetEditor = PresetEditorSelection(preset: nil)
+                } label: {
+                    Label(language.text("preset.new"), systemImage: "plus")
+                }
+            }
             SettingsPanel(language.text("settings.intervals")) {
                 numberRow("phase.focus", binding: binding(\.intervals.focusMinutes),
                           range: IntervalPreferences.minuteRange, unit: "settings.minutes")
@@ -171,7 +216,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button(language.text("settings.timer.defaults")) {
-                    preferences.update { $0.intervals = IntervalPreferences() }
+                    preferences.applyPreset(TimerPreset.builtIns[0].id)
                 }
             }
         }
@@ -194,25 +239,7 @@ struct SettingsView: View {
     private func numberRow(
         _ title: String, binding: Binding<Int>, range: ClosedRange<Int>, unit: String?
     ) -> some View {
-        LabeledContent(language.text(title)) {
-            HStack(spacing: 8) {
-                TextField("", value: binding, format: .number)
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: 56)
-                    .accessibilityLabel(language.text(title))
-                if let unit {
-                    Text(language.text(unit)).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-                Stepper(value: binding, in: range) { EmptyView() }
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityLabel(language.text(title))
-            }
-            .fixedSize(horizontal: true, vertical: false)
-        }
+        SettingsNumberRow(language: language, title: title, value: binding, range: range, unit: unit)
     }
 
     private var notificationSettings: some View {
@@ -350,6 +377,106 @@ struct SettingsView: View {
 }
 
 
+private struct PresetEditorSelection: Identifiable {
+    let id = UUID()
+    let preset: TimerPreset?
+}
+
+private struct PresetEditor: View {
+    let preferences: PreferencesStore
+    let language: LanguageSettings
+    let preset: TimerPreset?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var name: String
+    @State private var intervals: IntervalPreferences
+
+    init(preferences: PreferencesStore, language: LanguageSettings, preset: TimerPreset?) {
+        self.preferences = preferences
+        self.language = language
+        self.preset = preset
+        _name = State(initialValue: preset?.name ?? "")
+        _intervals = State(initialValue: preset?.intervals ?? preferences.value.intervals)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(language.text(preset == nil ? "preset.editor.new" : "preset.edit"))
+                .font(.title2.weight(.semibold))
+            SettingsPanel(nil) {
+                LabeledContent(language.text("preset.name")) {
+                    TextField("", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 235)
+                        .accessibilityLabel(language.text("preset.name"))
+                }
+                intervalRow("phase.focus", keyPath: \.focusMinutes)
+                intervalRow("phase.shortBreak", keyPath: \.shortBreakMinutes)
+                intervalRow("phase.longBreak", keyPath: \.longBreakMinutes)
+                SettingsNumberRow(language: language, title: "settings.cycle.count",
+                                  value: binding(\.sessionsPerCycle), range: IntervalPreferences.cycleRange, unit: nil)
+            }
+            HStack {
+                Spacer()
+                Button(language.text("common.cancel")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(language.text("project.save")) {
+                    if preferences.savePreset(id: preset?.id, name: name, intervals: intervals) { dismiss() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 465)
+        .background(theme.palette(dark: colorScheme == .dark).background)
+        .labeledContentStyle(LumaLabelStyle())
+    }
+
+    private func intervalRow(_ title: String, keyPath: WritableKeyPath<IntervalPreferences, Int>) -> some View {
+        SettingsNumberRow(language: language, title: title, value: binding(keyPath),
+                          range: IntervalPreferences.minuteRange, unit: "settings.minutes")
+    }
+
+    private func binding(_ keyPath: WritableKeyPath<IntervalPreferences, Int>) -> Binding<Int> {
+        Binding(get: { intervals[keyPath: keyPath] }, set: { value in
+            intervals[keyPath: keyPath] = value
+            intervals = intervals.normalized
+        })
+    }
+}
+
+private struct SettingsNumberRow: View {
+    let language: LanguageSettings
+    let title: String
+    let value: Binding<Int>
+    let range: ClosedRange<Int>
+    let unit: String?
+
+    var body: some View {
+        LabeledContent(language.text(title)) {
+            HStack(spacing: 8) {
+                TextField("", value: value, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 56)
+                    .accessibilityLabel(language.text(title))
+                if let unit {
+                    Text(language.text(unit)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                Stepper(value: value, in: range) { EmptyView() }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel(language.text(title))
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+}
+
 /// The settings page uses the same opaque theme surfaces as Crystal analytics.
 private struct SettingsPage<Content: View>: View {
     @ViewBuilder let content: Content
@@ -370,12 +497,12 @@ private struct SettingsPage<Content: View>: View {
 }
 
 private struct SettingsPanel<Content: View>: View {
-    let title: String
+    let title: String?
     let content: Content
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String?, @ViewBuilder content: () -> Content) {
         self.title = title
         self.content = content()
     }
@@ -383,10 +510,12 @@ private struct SettingsPanel<Content: View>: View {
     var body: some View {
         let palette = theme.palette(dark: colorScheme == .dark)
         VStack(alignment: .leading, spacing: 9) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.ink)
-                .padding(.horizontal, 2)
+            if let title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 2)
+            }
             Group(subviews: content) { rows in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in

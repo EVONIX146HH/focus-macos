@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarView: View {
     let timer: TimerController
     let language: LanguageSettings
+    let preferences: PreferencesStore
     let openMainWindow: () -> Void
 
     @Environment(\.lumaTheme) private var theme
@@ -73,13 +74,14 @@ struct MenuBarView: View {
             Text(presentation.mode == .flow ? language.text("flow.elapsed") : language.phase(presentation.phase))
                 .font(.headline)
             Spacer()
-            Text(presentation.state == .paused
-                 ? language.text("phase.paused")
-                 : presentation.mode == .flow
-                     ? language.text("flow.noLimit.short")
-                     : language.text("timer.duration", presentation.durationSeconds / 60))
-                .font(.caption)
-                .foregroundStyle(palette.ink.opacity(0.8))
+            if presentation.mode == .pomodoro {
+                TimerPresetPicker(preferences: preferences, language: language, maxLabelWidth: 112)
+                    .disabled(timer.hasPendingSave)
+            } else {
+                Text(language.text("flow.noLimit.short"))
+                    .font(.caption)
+                    .foregroundStyle(palette.ink.opacity(0.8))
+            }
         }
     }
 }

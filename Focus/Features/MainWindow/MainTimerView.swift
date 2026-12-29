@@ -4,6 +4,7 @@ import SwiftUI
 struct MainTimerView: View {
     let timer: TimerController
     let language: LanguageSettings
+    let preferences: PreferencesStore
     let openHistory: () -> Void
     let openAnalytics: () -> Void
     let openSettings: () -> Void
@@ -35,7 +36,13 @@ struct MainTimerView: View {
                 if isActive {
                     ProjectAndTaskPicker(timer: timer, language: language)
                 } else {
-                    TimerModeSelector(timer: timer, language: language)
+                    HStack(spacing: 12) {
+                        TimerModeSelector(timer: timer, language: language)
+                        if presentation.mode == .pomodoro {
+                            TimerPresetPicker(preferences: preferences, language: language)
+                                .disabled(timer.hasPendingSave)
+                        }
+                    }
                     if presentation.mode == .pomodoro { phaseSelector }
                 }
 
