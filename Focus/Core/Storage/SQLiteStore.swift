@@ -57,19 +57,24 @@ final class SQLiteStore {
 
     private func migrate() throws {
         let version = try query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first ?? 0
-        guard (0...3).contains(version) else {
+        guard (0...4).contains(version) else {
             throw SQLiteStoreError(message: "Unsupported database schema version \(version)")
         }
-        if version == 1 || version == 2 {
+        if (1...3).contains(version) {
             try transaction {
                 if version == 1 {
                     try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
                 }
-                try execute("""
-                    ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'pomodoro'
-                    CHECK(mode IN ('pomodoro', 'flow'))
-                    """)
-                try execute("PRAGMA user_version = 3")
+                if version < 3 {
+                    try execute("""
+                        ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'pomodoro'
+                        CHECK(mode IN ('pomodoro', 'flow'))
+                        """)
+                }
+                try createTasksTable()
+                try execute("ALTER TABLE sessions ADD COLUMN task_id TEXT REFERENCES tasks(id)")
+                try execute("CREATE INDEX sessions_task ON sessions(task_id)")
+                try execute("PRAGMA user_version = 4")
             }
             return
         }
@@ -85,6 +90,7 @@ final class SQLiteStore {
                     archived_at REAL
                 )
                 """)
+            try createTasksTable()
             try execute("""
                 CREATE TABLE sessions (
                     id TEXT PRIMARY KEY NOT NULL,
@@ -94,7 +100,8 @@ final class SQLiteStore {
                     planned_duration REAL NOT NULL CHECK(planned_duration > 0),
                     actual_duration REAL NOT NULL CHECK(actual_duration >= 0),
                     status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'endedEarly')),
-                    mode TEXT NOT NULL DEFAULT 'pomodoro' CHECK(mode IN ('pomodoro', 'flow'))
+                    mode TEXT NOT NULL DEFAULT 'pomodoro' CHECK(mode IN ('pomodoro', 'flow')),
+                    task_id TEXT REFERENCES tasks(id)
                 )
                 """)
             try execute("""
@@ -116,8 +123,52 @@ final class SQLiteStore {
             try execute("CREATE INDEX sessions_project ON sessions(project_id, started_at)")
             try execute("CREATE INDEX segments_session ON session_segments(session_id, started_at)")
             try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
-            try execute("PRAGMA user_version = 3")
+            try execute("CREATE INDEX sessions_task ON sessions(task_id)")
+            try execute("PRAGMA user_version = 4")
         }
+    }
+
+    private func createTasksTable() throws {
+        try execute("""
+            CREATE TABLE tasks (
+                id TEXT PRIMARY KEY NOT NULL,
+                project_id TEXT NOT NULL REFERENCES projects(id),
+                name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+                created_at REAL NOT NULL,
+                completed_at REAL
+            )
+            """)
+        try execute("CREATE INDEX tasks_project ON tasks(project_id)")
+    }
+
+    func tasks() throws -> [FocusTask] {
+        try query("""
+            SELECT id, project_id, name, created_at, completed_at FROM tasks
+            ORDER BY completed_at IS NOT NULL, name COLLATE NOCASE, created_at
+            """) { row in
+            FocusTask(
+                id: try uuid(row, 0), projectID: try uuid(row, 1), name: try text(row, 2),
+                createdAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 3)), completedAt: date(row, 4)
+            )
+        }
+    }
+
+    func saveTask(_ task: FocusTask, state: StoredTimerState? = nil) throws {
+        try transaction {
+            try execute("""
+                INSERT INTO tasks(id, project_id, name, created_at, completed_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET name = excluded.name, completed_at = excluded.completed_at
+                """, [.uuid(task.id), .uuid(task.projectID), .text(task.name), .date(task.createdAt), .date(task.completedAt)])
+            if let state { try writeState(state) }
+        }
+    }
+
+    private func validateTask(_ taskID: UUID?, for projectID: UUID?) throws {
+        guard let taskID else { return }
+        let matches = try query("SELECT 1 FROM tasks WHERE id = ? AND project_id = ?",
+                                [.uuid(taskID), .uuid(projectID)]) { _ in true }.first ?? false
+        guard matches else { throw HistoryEditError.taskProjectMismatch }
     }
 
     func projects() throws -> [FocusProject] {
@@ -170,19 +221,21 @@ final class SQLiteStore {
     ) throws {
         try transaction {
             if let session {
+                try validateTask(session.taskID, for: session.projectID)
                 // The original schema requires a positive planned_duration. Flow
                 // has no plan; its mode marks the legacy column as inapplicable.
                 let planned: SQLValue = session.isFlow ? .real(1) : session.plannedDuration.map(SQLValue.real) ?? .null
                 try execute("""
-                    INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status, mode)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status, mode, task_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         ended_at = excluded.ended_at, actual_duration = excluded.actual_duration,
                         status = excluded.status
                     """, [
                         .uuid(session.id), .uuid(session.projectID), .date(session.startedAt),
                         .date(session.endedAt), planned,
-                        .real(session.actualDuration), .text(session.status.rawValue), .text((session.mode ?? .pomodoro).rawValue)
+                        .real(session.actualDuration), .text(session.status.rawValue), .text((session.mode ?? .pomodoro).rawValue),
+                        .uuid(session.taskID)
                     ])
             }
             if let segment {
@@ -209,9 +262,10 @@ final class SQLiteStore {
     func history(limit: Int = 100) throws -> [HistoryEntry] {
         try query("""
             SELECT s.id, s.project_id, s.started_at, s.ended_at, s.planned_duration,
-                   s.actual_duration, s.status, p.name, p.color, s.mode
+                   s.actual_duration, s.status, p.name, p.color, s.mode, s.task_id, t.name
             FROM sessions AS s
             LEFT JOIN projects AS p ON p.id = s.project_id
+            LEFT JOIN tasks AS t ON t.id = s.task_id
             WHERE s.status != 'active' AND s.actual_duration > 0
             ORDER BY s.started_at DESC, s.id DESC
             LIMIT ?
@@ -228,10 +282,11 @@ final class SQLiteStore {
                     plannedDuration: mode == .flow ? nil : sqlite3_column_double(row, 4),
                     actualDuration: sqlite3_column_double(row, 5),
                     endedAt: date(row, 3),
-                    status: status, mode: mode == .flow ? .flow : nil
+                    status: status, mode: mode == .flow ? .flow : nil, taskID: try optionalUUID(row, 10)
                 ),
                 projectName: optionalText(row, 7),
-                projectColor: optionalText(row, 8).flatMap(ProjectColor.init(rawValue:))
+                projectColor: optionalText(row, 8).flatMap(ProjectColor.init(rawValue:)),
+                taskName: optionalText(row, 11)
             )
         }
     }
@@ -242,12 +297,13 @@ final class SQLiteStore {
         guard end <= now else { throw HistoryEditError.futureSession }
         let id = UUID()
         try transaction {
+            try validateTask(input.taskID, for: input.projectID)
             try execute("""
-                INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status)
-                VALUES (?, ?, ?, ?, ?, ?, 'completed')
+                INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status, task_id)
+                VALUES (?, ?, ?, ?, ?, ?, 'completed', ?)
                 """, [
                     .uuid(id), .uuid(input.projectID), .date(input.startedAt), .date(end),
-                    .real(input.duration), .real(input.duration)
+                    .real(input.duration), .real(input.duration), .uuid(input.taskID)
                 ])
             try insertHistorySegment(sessionID: id, input: input, end: end)
         }
@@ -256,6 +312,7 @@ final class SQLiteStore {
     func editHistorySession(_ id: UUID, input: HistorySessionInput, now: Date) throws {
         try validateHistoryInput(input)
         try transaction {
+            try validateTask(input.taskID, for: input.projectID)
             guard let original = try query("""
                 SELECT started_at, ended_at, actual_duration FROM sessions
                 WHERE id = ? AND status != 'active' AND actual_duration > 0
@@ -283,9 +340,9 @@ final class SQLiteStore {
                 }
             }
             try execute("""
-                UPDATE sessions SET project_id = ?, started_at = ?, ended_at = ?, actual_duration = ?
+                UPDATE sessions SET project_id = ?, started_at = ?, ended_at = ?, actual_duration = ?, task_id = ?
                 WHERE id = ?
-                """, [.uuid(input.projectID), .date(input.startedAt), .date(end), .real(input.duration), .uuid(id)])
+                """, [.uuid(input.projectID), .date(input.startedAt), .date(end), .real(input.duration), .uuid(input.taskID), .uuid(id)])
 
             if durationChanged, let end {
                 // A manual duration correction represents one continuous focus interval.
@@ -330,10 +387,11 @@ final class SQLiteStore {
     func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
         try query("""
             SELECT g.session_id, s.project_id, p.name, p.color,
-                   g.started_at, g.ended_at, g.actual_duration
+                   g.started_at, g.ended_at, g.actual_duration, s.task_id, t.name
             FROM session_segments AS g
             JOIN sessions AS s ON s.id = g.session_id
             LEFT JOIN projects AS p ON p.id = s.project_id
+            LEFT JOIN tasks AS t ON t.id = s.task_id
             WHERE g.ended_at > ? AND g.started_at < ?
             ORDER BY g.started_at, g.id
             """, [.date(interval.start), .date(interval.end)]) { row in
@@ -343,7 +401,8 @@ final class SQLiteStore {
                 projectColor: optionalText(row, 3).flatMap(ProjectColor.init(rawValue:)),
                 startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 4)),
                 endedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 5)),
-                actualDuration: sqlite3_column_double(row, 6)
+                actualDuration: sqlite3_column_double(row, 6),
+                taskID: try optionalUUID(row, 7), taskName: optionalText(row, 8)
             )
         }
     }

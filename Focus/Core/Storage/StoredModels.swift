@@ -14,6 +14,16 @@ struct FocusProject: Identifiable, Codable, Equatable, Sendable {
     var isArchived: Bool { archivedAt != nil }
 }
 
+struct FocusTask: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let projectID: UUID
+    var name: String
+    let createdAt: Date
+    var completedAt: Date?
+
+    var isCompleted: Bool { completedAt != nil }
+}
+
 enum FocusSessionStatus: String, Codable, Sendable {
     case active
     case completed
@@ -30,6 +40,7 @@ struct FocusSession: Identifiable, Codable, Equatable, Sendable {
     var status: FocusSessionStatus
     // Missing in older checkpoints and ordinary Pomodoro records.
     var mode: TimerMode? = nil
+    var taskID: UUID? = nil
 
     var isFlow: Bool { mode == .flow }
 }
@@ -72,12 +83,14 @@ struct StoredTimerState: Codable, Equatable, Sendable {
     let selectedProjectID: UUID?
     let activeSession: FocusSession?
     let activeSegment: ActiveFocusSegment?
+    var selectedTaskID: UUID? = nil
 }
 
 struct HistoryEntry: Identifiable, Equatable, Sendable {
     let session: FocusSession
     let projectName: String?
     let projectColor: ProjectColor?
+    var taskName: String? = nil
 
     var id: UUID { session.id }
 }
@@ -86,6 +99,7 @@ struct HistorySessionInput: Equatable, Sendable {
     let projectID: UUID?
     let startedAt: Date
     let duration: TimeInterval
+    var taskID: UUID? = nil
 }
 
 enum HistoryEditError: Error {
@@ -93,6 +107,7 @@ enum HistoryEditError: Error {
     case futureSession
     case unavailable
     case pendingSave
+    case taskProjectMismatch
 
     var localizationKey: String {
         switch self {
@@ -100,6 +115,7 @@ enum HistoryEditError: Error {
         case .futureSession: "history.error.future"
         case .unavailable: "history.error.unavailable"
         case .pendingSave: "storage.pending"
+        case .taskProjectMismatch: "task.error.project"
         }
     }
 }

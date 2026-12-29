@@ -30,7 +30,7 @@ struct MainTimerView: View {
                 TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
                     .frame(maxWidth: .infinity, alignment: .center)
 
-                ProjectPicker(timer: timer, language: language)
+                ProjectAndTaskPicker(timer: timer, language: language)
                 TimerControls(timer: timer, language: language, prominent: true)
                     .disabled(timer.hasPendingSave)
             }

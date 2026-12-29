@@ -12,12 +12,12 @@ struct FocusSessionTracker {
         activeSegment = nil
     }
 
-    mutating func begin(projectID: UUID?, elapsed: TimeInterval, plannedDuration: TimeInterval?, mode: TimerMode, at now: Date) {
+    mutating func begin(projectID: UUID?, taskID: UUID?, elapsed: TimeInterval, plannedDuration: TimeInterval?, mode: TimerMode, at now: Date) {
         if session == nil {
             session = FocusSession(
                 id: UUID(), projectID: projectID, startedAt: now,
                 plannedDuration: plannedDuration, actualDuration: 0,
-                endedAt: nil, status: .active, mode: mode == .flow ? .flow : nil
+                endedAt: nil, status: .active, mode: mode == .flow ? .flow : nil, taskID: taskID
             )
         }
         activeSegment = ActiveFocusSegment(

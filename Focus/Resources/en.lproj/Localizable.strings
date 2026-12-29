@@ -186,3 +186,20 @@
 "flow.noLimit.short" = "No limit";
 "flow.finish" = "Finish session";
 "flow.menu.accessibility" = "Luma Flow stopwatch";
+
+"task.title" = "Task";
+"task.none" = "No task";
+"task.choose" = "Choose task";
+"task.locked" = "The task is locked for the current focus session";
+"task.new" = "New task…";
+"task.manage" = "Manage tasks";
+"task.completeSelected" = "Complete selected task";
+"task.complete" = "Mark as completed";
+"task.completed" = "Completed tasks";
+"task.reopen" = "Reopen task";
+"task.edit" = "Rename task…";
+"task.name" = "Task name";
+"task.name.required" = "Enter a task name.";
+"task.completedName" = "%@ (completed)";
+"task.error.project" = "Choose a task belonging to the selected project.";
+"analytics.byTask" = "By task";

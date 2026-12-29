@@ -103,9 +103,15 @@ struct HistoryView: View {
                 .frame(width: 9, height: 9)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(record.projectName ?? language.text("project.none"))
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(record.projectName ?? language.text("project.none"))
+                        .font(.body.weight(.medium))
+                    if let taskName = record.taskName {
+                        Text("·").foregroundStyle(.secondary)
+                        Text(taskName).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
                 Text(record.session.startedAt.formatted(
                     .dateTime.day().month(.abbreviated).year().hour().minute().locale(locale)
                 ))
@@ -179,6 +185,7 @@ private struct HistorySessionEditor: View {
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var projectID: UUID?
+    @State private var taskID: UUID?
     @State private var startedAt: Date
     @State private var minutes: String
     @State private var seconds: String
@@ -194,6 +201,7 @@ private struct HistorySessionEditor: View {
         let wholeSeconds = max(1, duration.rounded(.down))
         initialSeconds = wholeSeconds
         _projectID = State(initialValue: record?.session.projectID)
+        _taskID = State(initialValue: record?.session.taskID)
         _startedAt = State(initialValue: record?.session.startedAt ?? Date().addingTimeInterval(-duration))
         _minutes = State(initialValue: String(Int(wholeSeconds / 60)))
         _seconds = State(initialValue: String(Int(wholeSeconds.truncatingRemainder(dividingBy: 60))))
@@ -216,7 +224,13 @@ private struct HistorySessionEditor: View {
 
             VStack(spacing: 0) {
                 LabeledContent(language.text("history.project")) {
-                    Picker("", selection: $projectID) {
+                    Picker("", selection: Binding(
+                        get: { projectID },
+                        set: { next in
+                            if next != projectID { taskID = nil }
+                            projectID = next
+                        }
+                    )) {
                         Text(language.text("project.none")).tag(nil as UUID?)
                         ForEach(timer.projects) { project in
                             Text(project.isArchived ? language.text("history.archivedProject", project.name) : project.name)
@@ -228,6 +242,22 @@ private struct HistorySessionEditor: View {
                 }
                 .padding(.vertical, 11)
                 Rectangle().fill(palette.border).frame(height: 1)
+
+                if let projectID {
+                    LabeledContent(language.text("task.title")) {
+                        Picker("", selection: $taskID) {
+                            Text(language.text("task.none")).tag(nil as UUID?)
+                            ForEach(timer.tasks(for: projectID)) { task in
+                                Text(task.isCompleted ? language.text("task.completedName", task.name) : task.name)
+                                    .tag(Optional(task.id))
+                            }
+                        }
+                        .labelsHidden()
+                        .accessibilityLabel(language.text("task.title"))
+                    }
+                    .padding(.vertical, 11)
+                    Rectangle().fill(palette.border).frame(height: 1)
+                }
 
                 LabeledContent(language.text("history.startedAt")) {
                     DatePicker("", selection: $startedAt, displayedComponents: [.date, .hourAndMinute])
@@ -292,7 +322,7 @@ private struct HistorySessionEditor: View {
 
     private func save() {
         guard let duration else { return }
-        let input = HistorySessionInput(projectID: projectID, startedAt: startedAt, duration: duration)
+        let input = HistorySessionInput(projectID: projectID, startedAt: startedAt, duration: duration, taskID: taskID)
         do {
             if let record {
                 try timer.editHistorySession(record.id, input: input)

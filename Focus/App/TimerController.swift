@@ -8,7 +8,9 @@ final class TimerController {
     private(set) var snapshot: TimerSnapshot
     private(set) var presentation: TimerPresentation
     private(set) var projects: [FocusProject]
+    private(set) var tasks: [FocusTask]
     private(set) var selectedProjectID: UUID?
+    private(set) var selectedTaskID: UUID?
     private(set) var historyRevision = 0
     private(set) var analyticsRevision = 0
     private(set) var storageError = false
@@ -54,6 +56,7 @@ final class TimerController {
         schedulesDisplayUpdates = now == nil
         let loadedProjects = try store.projects()
         projects = loadedProjects
+        tasks = try store.tasks()
 
         let stored = try store.loadTimerState()
         let legacy = defaults?.data(forKey: Self.legacyCheckpointKey)
@@ -76,18 +79,27 @@ final class TimerController {
             throw SQLiteStoreError(message: "Inconsistent active focus checkpoint")
         }
         tracker = FocusSessionTracker(restoring: stored?.activeSession)
+        let restoredTaskID = stored?.activeSession?.taskID ?? stored?.selectedTaskID
+        if let id = restoredTaskID,
+           tasks.contains(where: { $0.id == id && $0.projectID == selectedProjectID && !$0.isCompleted }) {
+            selectedTaskID = id
+        }
         sortProjects()
+        sortTasks()
         updateProjectAvailability()
 
         // Migrate the previous UserDefaults checkpoint once, preserving its
         // remaining time but never attributing work that was not recorded.
-        if stored == nil || stored?.checkpoint != engine.checkpoint(at: monotonicTime()) || stored?.selectedProjectID != selectedProjectID {
+        if stored == nil || stored?.checkpoint != engine.checkpoint(at: monotonicTime()) || stored?.selectedProjectID != selectedProjectID || stored?.selectedTaskID != selectedTaskID {
             try store.saveTimer(makeState(at: monotonicTime()), session: tracker.session)
         }
     }
 
     var activeProjects: [FocusProject] { projects.filter { !$0.isArchived } }
     var selectedProject: FocusProject? { projects.first { $0.id == selectedProjectID } }
+    var selectedTask: FocusTask? { tasks.first { $0.id == selectedTaskID } }
+
+    func tasks(for projectID: UUID) -> [FocusTask] { tasks.filter { $0.projectID == projectID } }
 
     func observeSnapshot(_ observer: @escaping (TimerSnapshot) -> Void) {
         onSnapshotChange = observer
@@ -125,7 +137,7 @@ final class TimerController {
         } else {
             if next.phase == .focus {
                 nextTracker.begin(
-                    projectID: selectedProjectID, elapsed: next.elapsed(at: now),
+                    projectID: selectedProjectID, taskID: selectedTaskID, elapsed: next.elapsed(at: now),
                     plannedDuration: next.mode == .pomodoro ? next.remaining(at: now) : nil,
                     mode: next.mode, at: wallTime()
                 )
@@ -206,10 +218,11 @@ final class TimerController {
         _ = finishIfDue(at: now)
         guard canSelectProject, id != selectedProjectID else { return }
         if let id, !activeProjects.contains(where: { $0.id == id }) { return }
-        let state = makeState(at: now, selectedID: id)
+        let state = makeState(at: now, selectedID: id, taskID: nil)
         do {
             try store.saveTimer(state)
             selectedProjectID = id
+            selectedTaskID = nil
             storageError = false
         } catch { report(error) }
     }
@@ -227,11 +240,14 @@ final class TimerController {
         do {
             try store.saveProject(
                 project,
-                state: select ? makeState(at: monotonicTime(), selectedID: project.id) : nil
+                state: select ? makeState(at: monotonicTime(), selectedID: project.id, taskID: nil) : nil
             )
             projects.append(project)
             sortProjects()
-            if select { selectedProjectID = project.id }
+            if select {
+                selectedProjectID = project.id
+                selectedTaskID = nil
+            }
             storageError = false
             return true
         } catch { report(error); return false }
@@ -265,11 +281,12 @@ final class TimerController {
         do {
             try store.saveProject(
                 project,
-                state: selectedID != selectedProjectID ? makeState(at: monotonicTime(), selectedID: selectedID) : nil
+                state: selectedID != selectedProjectID ? makeState(at: monotonicTime(), selectedID: selectedID, taskID: nil) : nil
             )
             if let index = projects.firstIndex(where: { $0.id == project.id }) {
                 projects[index] = project
             }
+            if selectedID != selectedProjectID { selectedTaskID = nil }
             selectedProjectID = selectedID
             sortProjects()
             historyRevision += 1
@@ -282,6 +299,78 @@ final class TimerController {
     private func sortProjects() {
         projects.sort {
             if $0.isArchived != $1.isArchived { return !$0.isArchived }
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
+        }
+    }
+
+    func selectTask(_ id: UUID?) {
+        let now = monotonicTime()
+        _ = finishIfDue(at: now)
+        guard canSelectProject, id != selectedTaskID else { return }
+        if let id, !tasks.contains(where: { $0.id == id && $0.projectID == selectedProjectID && !$0.isCompleted }) { return }
+        do {
+            try store.saveTimer(makeState(at: now, selectedID: selectedProjectID, taskID: id))
+            selectedTaskID = id
+            storageError = false
+        } catch { report(error) }
+    }
+
+    @discardableResult
+    func createTask(projectID: UUID, name: String) -> Bool {
+        _ = finishIfDue(at: monotonicTime())
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !hasPendingSave, !name.isEmpty, activeProjects.contains(where: { $0.id == projectID }) else { return false }
+        let task = FocusTask(id: UUID(), projectID: projectID, name: name, createdAt: wallTime(), completedAt: nil)
+        let select = canSelectProject && selectedProjectID == projectID
+        do {
+            try store.saveTask(task, state: select ? makeState(at: monotonicTime(), selectedID: projectID, taskID: task.id) : nil)
+            tasks.append(task)
+            sortTasks()
+            if select { selectedTaskID = task.id }
+            storageError = false
+            return true
+        } catch { report(error); return false }
+    }
+
+    @discardableResult
+    func editTask(_ id: UUID, name: String) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !hasPendingSave, !name.isEmpty, var task = tasks.first(where: { $0.id == id }) else { return false }
+        task.name = name
+        return saveTaskChange(task, selectedID: selectedTaskID)
+    }
+
+    func canCompleteTask(_ id: UUID) -> Bool {
+        !hasPendingSave && tracker.session?.taskID != id
+    }
+
+    func setTaskCompleted(_ id: UUID, completed: Bool) {
+        _ = finishIfDue(at: monotonicTime())
+        guard !hasPendingSave, (!completed || canCompleteTask(id)),
+              var task = tasks.first(where: { $0.id == id }), completed != task.isCompleted else { return }
+        task.completedAt = completed ? wallTime() : nil
+        let selection = completed && selectedTaskID == id ? nil : selectedTaskID
+        _ = saveTaskChange(task, selectedID: selection)
+    }
+
+    private func saveTaskChange(_ task: FocusTask, selectedID: UUID?) -> Bool {
+        do {
+            try store.saveTask(task, state: selectedID != selectedTaskID
+                ? makeState(at: monotonicTime(), selectedID: selectedProjectID, taskID: selectedID) : nil)
+            if let index = tasks.firstIndex(where: { $0.id == task.id }) { tasks[index] = task }
+            selectedTaskID = selectedID
+            sortTasks()
+            historyRevision += 1
+            analyticsRevision += 1
+            storageError = false
+            return true
+        } catch { report(error); return false }
+    }
+
+    private func sortTasks() {
+        tasks.sort {
+            if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
             let order = $0.name.localizedCaseInsensitiveCompare($1.name)
             return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
         }
@@ -340,13 +429,13 @@ final class TimerController {
     }
 
     private func makeState(at now: TimeInterval) -> StoredTimerState {
-        makeState(at: now, selectedID: selectedProjectID)
+        makeState(at: now, selectedID: selectedProjectID, taskID: selectedTaskID)
     }
 
-    private func makeState(at now: TimeInterval, selectedID: UUID?) -> StoredTimerState {
+    private func makeState(at now: TimeInterval, selectedID: UUID?, taskID: UUID?) -> StoredTimerState {
         StoredTimerState(
             checkpoint: engine.checkpoint(at: now), selectedProjectID: selectedID,
-            activeSession: tracker.session, activeSegment: tracker.activeSegment
+            activeSession: tracker.session, activeSegment: tracker.activeSegment, selectedTaskID: taskID
         )
     }
 
@@ -360,7 +449,7 @@ final class TimerController {
         var nextTracker = candidateTracker
         var state = StoredTimerState(
             checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,
-            activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment
+            activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment, selectedTaskID: selectedTaskID
         )
         do {
             try store.saveTimer(state, session: session, segment: segment)
@@ -377,7 +466,7 @@ final class TimerController {
                 next.pause(at: now)
                 state = StoredTimerState(
                     checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,
-                    activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment
+                    activeSession: nextTracker.session, activeSegment: nextTracker.activeSegment, selectedTaskID: selectedTaskID
                 )
             }
             pendingSave = PendingSave(state: state, session: nextTracker.session ?? session, segment: segment)

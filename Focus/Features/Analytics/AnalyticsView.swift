@@ -45,6 +45,15 @@ struct AnalyticsView: View {
         case .all: language.text("analytics.title")
         case .unassigned: language.text("project.none")
         case let .project(id): timer.projects.first { $0.id == id }?.name ?? language.text("analytics.title")
+        case let .task(id): timer.tasks.first { $0.id == id }?.name ?? language.text("analytics.title")
+        }
+    }
+
+    private var expandedProjectID: UUID? {
+        switch filter {
+        case let .project(id): id
+        case let .task(id): timer.tasks.first { $0.id == id }?.projectID
+        case .all, .unassigned: nil
         }
     }
 
@@ -116,6 +125,13 @@ struct AnalyticsView: View {
                     filterButton(language.text("project.none"), color: .secondary, value: .unassigned)
                     ForEach(timer.projects) { project in
                         filterButton(project.name, color: project.color.swatch, value: .project(project.id))
+                        if expandedProjectID == project.id {
+                            ForEach(timer.tasks(for: project.id)) { task in
+                                filterButton(task.name, color: nil, value: .task(task.id),
+                                             symbol: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                                    .padding(.leading, 14)
+                            }
+                        }
                     }
                 }
             }
@@ -128,12 +144,14 @@ struct AnalyticsView: View {
         .background(palette.sidebar)
     }
 
-    private func filterButton(_ name: String, color: Color?, value: AnalyticsFilter) -> some View {
+    private func filterButton(_ name: String, color: Color?, value: AnalyticsFilter, symbol: String? = nil) -> some View {
         Button {
             filter = value
         } label: {
             HStack(spacing: 7) {
-                if let color {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
+                } else if let color {
                     Circle().fill(color).frame(width: 8, height: 8)
                 } else {
                     Image(systemName: "square.grid.2x2").font(.caption)
@@ -408,11 +426,41 @@ struct AnalyticsView: View {
         return language.text("analytics.axisMinutes", Int(minutes))
     }
 
+    private struct BreakdownItem: Identifiable {
+        let id: String
+        let name: String
+        let color: Color
+        let duration: TimeInterval
+        let taskID: UUID?
+    }
+
     private func projectBreakdown(_ report: AnalyticsReport) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text(language.text("analytics.byProject"))
+        let title: String
+        let items: [BreakdownItem]
+        if case let .project(projectID) = filter {
+            title = language.text("analytics.byTask")
+            let color = timer.projects.first { $0.id == projectID }?.color.swatch ?? .secondary
+            let durations = Dictionary(uniqueKeysWithValues: report.tasks.map { ($0.id, $0.duration) })
+            var taskItems = timer.tasks(for: projectID).map { task in
+                BreakdownItem(id: task.id.uuidString, name: task.name, color: color,
+                              duration: durations[task.id.uuidString, default: 0], taskID: task.id)
+            }
+            if let unassigned = report.tasks.first(where: { $0.taskID == nil }) {
+                taskItems.append(BreakdownItem(id: unassigned.id, name: language.text("task.none"),
+                                               color: .secondary, duration: unassigned.duration, taskID: nil))
+            }
+            items = taskItems.sorted { $0.duration > $1.duration }
+        } else {
+            title = language.text("analytics.byProject")
+            items = report.projects.map {
+                BreakdownItem(id: $0.id, name: $0.name ?? language.text("project.none"),
+                              color: $0.color?.swatch ?? .secondary, duration: $0.duration, taskID: nil)
+            }
+        }
+        return VStack(alignment: .leading, spacing: 11) {
+            Text(title)
                 .font(.subheadline.weight(.semibold))
-            if report.projects.isEmpty {
+            if items.isEmpty {
                 Text(language.text("analytics.empty"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -420,30 +468,13 @@ struct AnalyticsView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(report.projects) { project in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(project.color?.swatch ?? .secondary)
-                                        .frame(width: 7, height: 7)
-                                    Text(project.name ?? language.text("project.none"))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 2)
-                                    Text(language.duration(project.duration))
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                }
-                                .font(.caption)
-                                GeometryReader { geometry in
-                                    Capsule().fill(.secondary.opacity(0.12))
-                                        .overlay(alignment: .leading) {
-                                            Capsule()
-                                                .fill(project.color?.swatch ?? .secondary)
-                                                .frame(width: geometry.size.width * project.duration / max(1, report.totalDuration))
-                                        }
-                                }
-                                .frame(height: 4)
+                        ForEach(items) { item in
+                            if let taskID = item.taskID {
+                                Button { filter = .task(taskID) } label: { breakdownRow(item, total: report.totalDuration) }
+                                    .buttonStyle(.plain)
+                                    .help(item.name)
+                            } else {
+                                breakdownRow(item, total: report.totalDuration)
                             }
                         }
                     }
@@ -454,6 +485,30 @@ struct AnalyticsView: View {
         }
         .frame(minHeight: 175, alignment: .topLeading)
         .modifier(CrystalSurface())
+    }
+
+    private func breakdownRow(_ item: BreakdownItem, total: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Circle().fill(item.color).frame(width: 7, height: 7)
+                Text(item.name).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(language.duration(item.duration))
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .font(.caption)
+            GeometryReader { geometry in
+                Capsule().fill(.secondary.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(item.color)
+                            .frame(width: geometry.size.width * item.duration / max(1, total))
+                    }
+            }
+            .frame(height: 4)
+        }
+        .contentShape(Rectangle())
     }
 
     private func reload(force: Bool = false) {

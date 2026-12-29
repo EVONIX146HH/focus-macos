@@ -19,7 +19,7 @@ struct MenuBarView: View {
             TimerReadout(timer: timer, language: language, fontSize: 62)
             if presentation.mode == .pomodoro { TimerProgress(timer: timer, language: language) }
 
-            ProjectPicker(timer: timer, language: language)
+            ProjectAndTaskPicker(timer: timer, language: language, compact: true)
             TimerControls(timer: timer, language: language)
                 .disabled(timer.hasPendingSave)
             if presentation.mode == .pomodoro {

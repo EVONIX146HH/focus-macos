@@ -16,9 +16,34 @@ extension ProjectColor {
     var localizationKey: String { "project.color." + rawValue }
 }
 
+struct ProjectAndTaskPicker: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    var compact = false
+
+    var body: some View {
+        if let project = timer.selectedProject {
+            if compact {
+                VStack(spacing: 6) {
+                    ProjectPicker(timer: timer, language: language)
+                    TaskPicker(timer: timer, language: language, project: project)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProjectPicker(timer: timer, language: language, contentWidth: 145)
+                    TaskPicker(timer: timer, language: language, project: project, contentWidth: 145)
+                }
+            }
+        } else {
+            ProjectPicker(timer: timer, language: language)
+        }
+    }
+}
+
 struct ProjectPicker: View {
     let timer: TimerController
     let language: LanguageSettings
+    var contentWidth: CGFloat = 188
 
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -97,7 +122,7 @@ struct ProjectPicker: View {
                     .foregroundStyle(ink.opacity(0.75))
             }
             .font(.system(size: 13, weight: .medium))
-            .frame(width: 188)
+            .frame(width: contentWidth)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .foregroundStyle(ink)
@@ -118,6 +143,137 @@ struct ProjectPicker: View {
             Label(name, systemImage: "checkmark")
         } else {
             Text(name)
+        }
+    }
+}
+
+private struct TaskPicker: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    let project: FocusProject
+    var contentWidth: CGFloat = 188
+
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+    private var projectTasks: [FocusTask] { timer.tasks(for: project.id) }
+    private var selectedName: String { timer.selectedTask?.name ?? language.text("task.none") }
+
+    var body: some View {
+        Menu {
+            Button { timer.selectTask(nil) } label: {
+                selectionLabel(language.text("task.none"), selected: timer.selectedTaskID == nil)
+            }
+            .disabled(!timer.canSelectProject)
+            ForEach(projectTasks.filter { !$0.isCompleted }) { task in
+                Button { timer.selectTask(task.id) } label: {
+                    selectionLabel(task.name, selected: timer.selectedTaskID == task.id)
+                }
+                .disabled(!timer.canSelectProject)
+            }
+            Divider()
+            Button {
+                TaskEditor.present(timer: timer, language: language, project: project)
+            } label: {
+                Label(language.text("task.new"), systemImage: "plus")
+            }
+            .disabled(timer.hasPendingSave)
+
+            if let selected = timer.selectedTask {
+                Button {
+                    timer.setTaskCompleted(selected.id, completed: true)
+                } label: {
+                    Label(language.text("task.completeSelected"), systemImage: "checkmark.circle")
+                }
+                .disabled(!timer.canCompleteTask(selected.id))
+            }
+            if !projectTasks.isEmpty {
+                Menu(language.text("task.manage")) {
+                    ForEach(projectTasks.filter { !$0.isCompleted }) { task in
+                        taskActions(task)
+                    }
+                    let completed = projectTasks.filter(\.isCompleted)
+                    if !completed.isEmpty {
+                        Menu(language.text("task.completed")) {
+                            ForEach(completed) { task in taskActions(task) }
+                        }
+                    }
+                }
+                .disabled(timer.hasPendingSave)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 12, weight: .medium))
+                Text(selectedName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 3)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(palette.ink.opacity(0.75))
+            }
+            .font(.system(size: 13, weight: .medium))
+            .frame(width: contentWidth)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .foregroundStyle(palette.ink)
+            .glassEffect(in: .capsule)
+            .contentShape(Capsule())
+        }
+        .menuIndicator(.hidden)
+        .menuStyle(.borderlessButton)
+        .tint(palette.accent(for: timer.presentation.phase))
+        .accessibilityLabel(language.text("task.choose"))
+        .accessibilityValue(selectedName)
+        .help(language.text(timer.canSelectProject ? "task.choose" : "task.locked"))
+    }
+
+    @ViewBuilder
+    private func selectionLabel(_ name: String, selected: Bool) -> some View {
+        if selected { Label(name, systemImage: "checkmark") }
+        else { Text(name) }
+    }
+
+    private func taskActions(_ task: FocusTask) -> some View {
+        Menu(task.name) {
+            Button(language.text("task.edit")) {
+                TaskEditor.present(timer: timer, language: language, project: project, task: task)
+            }
+            Button(language.text(task.isCompleted ? "task.reopen" : "task.complete")) {
+                timer.setTaskCompleted(task.id, completed: !task.isCompleted)
+            }
+            .disabled(!task.isCompleted && !timer.canCompleteTask(task.id))
+        }
+    }
+}
+
+@MainActor
+private enum TaskEditor {
+    static func present(timer: TimerController, language: LanguageSettings, project: FocusProject, task: FocusTask? = nil) {
+        let alert = NSAlert()
+        alert.messageText = language.text(task == nil ? "task.new" : "task.edit")
+        alert.informativeText = project.name
+        alert.addButton(withTitle: language.text("project.save"))
+        alert.addButton(withTitle: language.text("common.cancel"))
+        let nameField = NSTextField(string: task?.name ?? "")
+        nameField.placeholderString = language.text("task.name")
+        nameField.setAccessibilityLabel(language.text("task.name"))
+        nameField.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = nameField
+        alert.window.initialFirstResponder = nameField
+        NSApplication.shared.activate()
+
+        while alert.runModal() == .alertFirstButtonReturn {
+            let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                alert.informativeText = language.text("task.name.required")
+                continue
+            }
+            let saved = task.map { timer.editTask($0.id, name: name) }
+                ?? timer.createTask(projectID: project.id, name: name)
+            if saved { return }
+            alert.informativeText = language.text("storage.error")
         }
     }
 }

@@ -53,12 +53,14 @@ enum AnalyticsFilter: Hashable, Sendable {
     case all
     case unassigned
     case project(UUID)
+    case task(UUID)
 
-    func includes(_ projectID: UUID?) -> Bool {
+    func includes(_ projectID: UUID?, taskID: UUID?) -> Bool {
         switch self {
         case .all: true
         case .unassigned: projectID == nil
         case let .project(id): projectID == id
+        case let .task(id): taskID == id
         }
     }
 }
@@ -71,6 +73,8 @@ struct AnalyticsSegment: Equatable, Sendable {
     let startedAt: Date
     let endedAt: Date
     let actualDuration: TimeInterval
+    var taskID: UUID? = nil
+    var taskName: String? = nil
 }
 
 struct AnalyticsProjectTotal: Identifiable, Equatable, Sendable {
@@ -80,6 +84,14 @@ struct AnalyticsProjectTotal: Identifiable, Equatable, Sendable {
     var duration: TimeInterval
 
     var id: String { projectID?.uuidString ?? "unassigned" }
+}
+
+struct AnalyticsTaskTotal: Identifiable, Equatable, Sendable {
+    let taskID: UUID?
+    let name: String?
+    var duration: TimeInterval
+
+    var id: String { taskID?.uuidString ?? "unassigned" }
 }
 
 struct AnalyticsBucket: Identifiable, Equatable, Sendable {
@@ -110,6 +122,7 @@ struct AnalyticsReport: Equatable, Sendable {
     let averageDuration: TimeInterval
     let buckets: [AnalyticsBucket]
     let projects: [AnalyticsProjectTotal]
+    let tasks: [AnalyticsTaskTotal]
     let heatmap: ActivityHeatmap
 }
 
@@ -148,10 +161,11 @@ enum AnalyticsService {
 
         let bucketIntervals = buckets.map(\.interval)
         var projects: [String: AnalyticsProjectTotal] = [:]
+        var tasks: [String: AnalyticsTaskTotal] = [:]
         var sessions: Set<UUID> = []
         var total: TimeInterval = 0
 
-        for segment in segments where filter.includes(segment.projectID) {
+        for segment in segments where filter.includes(segment.projectID, taskID: segment.taskID) {
             guard segment.actualDuration.isFinite, segment.actualDuration > 0,
                   segment.endedAt > segment.startedAt else { continue }
             let projectKey = segment.projectID?.uuidString ?? "unassigned"
@@ -165,6 +179,10 @@ enum AnalyticsService {
                 )
                 project.duration += periodDuration
                 projects[projectKey] = project
+                let taskKey = segment.taskID?.uuidString ?? "unassigned"
+                var task = tasks[taskKey] ?? AnalyticsTaskTotal(taskID: segment.taskID, name: segment.taskName, duration: 0)
+                task.duration += periodDuration
+                tasks[taskKey] = task
 
                 distribute(segment, across: bucketIntervals) { index, contribution in
                     buckets[index].durations[projectKey, default: 0] += contribution
@@ -193,6 +211,10 @@ enum AnalyticsService {
             averageDuration: total / Double(divisor),
             buckets: buckets,
             projects: projects.values.sorted {
+                if $0.duration == $1.duration { return $0.id < $1.id }
+                return $0.duration > $1.duration
+            },
+            tasks: tasks.values.sorted {
                 if $0.duration == $1.duration { return $0.id < $1.id }
                 return $0.duration > $1.duration
             },

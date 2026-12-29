@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let benchmarkAnalytics = arguments.contains("--benchmark-analytics") || benchmarkCloseAnalytics
         let benchmarkSettings = arguments.contains("--benchmark-settings")
         let benchmarkHistory = arguments.contains("--benchmark-history")
+        let benchmarkTasks = arguments.contains("--benchmark-tasks")
         isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings || benchmarkHistory
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
@@ -89,7 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .appendingPathComponent("focus-benchmark-\(UUID().uuidString).sqlite3")
                 benchmarkDatabaseURL = url
                 store = try SQLiteStore(path: url.path)
-                if benchmarkAnalytics || benchmarkHistory { try seedAnalyticsBenchmark(store) }
+                if benchmarkAnalytics || benchmarkHistory || benchmarkTasks {
+                    try seedAnalyticsBenchmark(store, includingTasks: benchmarkTasks)
+                }
             } else {
                 store = try SQLiteStore.applicationStore()
             }
@@ -159,6 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             timerController.selectPhase(phase)
         }
         if isBenchmark, arguments.contains("--benchmark-flow") { timerController.selectMode(.flow) }
+        if isBenchmark, benchmarkTasks, let project = timerController.activeProjects.first,
+           let task = timerController.tasks(for: project.id).first(where: { !$0.isCompleted }) {
+            timerController.selectProject(project.id)
+            timerController.selectTask(task.id)
+        }
         if benchmarkRunning { timerController.toggle() }
         if benchmarkPopover {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
@@ -360,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Only the isolated, explicitly requested analytics benchmark gets
     /// representative fixture rows. The user's on-disk database is untouched.
-    private func seedAnalyticsBenchmark(_ store: SQLiteStore) throws {
+    private func seedAnalyticsBenchmark(_ store: SQLiteStore, includingTasks: Bool) throws {
         let now = Date()
         let calendar = Calendar.current
         let projects = [
@@ -369,6 +377,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FocusProject(id: UUID(), name: "Writing", color: .blue, createdAt: now, archivedAt: nil)
         ]
         for project in projects { try store.saveProject(project) }
+        var tasksByProject: [UUID: [FocusTask]] = [:]
+        if includingTasks {
+            let taskNames = [["Implement feature", "Review code"], ["Read chapter", "Practice exercises"], ["Draft article", "Proofread"]]
+            for (project, names) in zip(projects, taskNames) {
+                let tasks = names.map { FocusTask(id: UUID(), projectID: project.id, name: $0, createdAt: now, completedAt: nil) }
+                for task in tasks { try store.saveTask(task) }
+                tasksByProject[project.id] = tasks
+            }
+        }
         let state = StoredTimerState(
             checkpoint: TimerEngine().checkpoint(at: 0), selectedProjectID: nil,
             activeSession: nil, activeSegment: nil
@@ -382,10 +399,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       start < now.addingTimeInterval(-1500) else { continue }
                 let duration = Double(900 + index * 300)
                 let end = start.addingTimeInterval(duration)
+                let project = projects[(offset + index) % projects.count]
+                let task = tasksByProject[project.id].flatMap { $0.isEmpty ? nil : $0[index % $0.count] }
                 let session = FocusSession(
-                    id: UUID(), projectID: projects[(offset + index) % projects.count].id,
+                    id: UUID(), projectID: project.id,
                     startedAt: start, plannedDuration: 1500, actualDuration: duration,
-                    endedAt: end, status: duration == 1500 ? .completed : .endedEarly
+                    endedAt: end, status: duration == 1500 ? .completed : .endedEarly, taskID: task?.id
                 )
                 let segment = FocusSegment(
                     id: UUID(), sessionID: session.id, startedAt: start,

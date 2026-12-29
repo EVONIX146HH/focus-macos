@@ -80,6 +80,32 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(source.end, date(2028, 1, 1))
     }
 
+    func testTaskFilterAndBreakdownUseOnlyTimeInsideSelectedPeriod() {
+        let projectID = UUID()
+        let first = UUID()
+        let second = UUID()
+        let anchor = date(2026, 12, 31, 23, 50)
+        var crossing = segment(project: projectID, start: anchor, duration: 1200)
+        crossing.taskID = first
+        crossing.taskName = "First"
+        var other = segment(project: projectID, start: date(2026, 12, 31, 10), duration: 300)
+        other.taskID = second
+        other.taskName = "Second"
+        let unassigned = segment(project: projectID, start: date(2026, 12, 31, 11), duration: 120)
+        let entries = [crossing, other, unassigned]
+        let report = AnalyticsService.report(segments: entries, period: .day, anchor: anchor,
+                                             filter: .project(projectID), calendar: calendar, now: anchor)
+        XCTAssertEqual(report.totalDuration, 1020)
+        XCTAssertEqual(report.tasks.first { $0.taskID == first }?.duration, 600)
+        XCTAssertEqual(report.tasks.first { $0.taskID == second }?.duration, 300)
+        XCTAssertEqual(report.tasks.first { $0.taskID == nil }?.duration, 120)
+        let taskReport = AnalyticsService.report(segments: entries, period: .day, anchor: anchor,
+                                                 filter: .task(first), calendar: calendar, now: anchor)
+        XCTAssertEqual(taskReport.totalDuration, 600)
+        XCTAssertEqual(taskReport.sessionCount, 1)
+        XCTAssertEqual(taskReport.heatmap.days.last?.duration, 600)
+    }
+
     func testProjectBreakdownFiltersAndDistinctSessions() {
         let project = UUID()
         let other = UUID()
@@ -175,7 +201,7 @@ final class AnalyticsTests: XCTestCase {
         // the production migration path.
         var raw: OpaquePointer?
         XCTAssertEqual(sqlite3_open(url.path, &raw), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(raw, "ALTER TABLE sessions DROP COLUMN mode; DROP INDEX segments_ended_at; PRAGMA user_version=1", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "DROP INDEX sessions_task; ALTER TABLE sessions DROP COLUMN task_id; DROP TABLE tasks; ALTER TABLE sessions DROP COLUMN mode; DROP INDEX segments_ended_at; PRAGMA user_version=1", nil, nil, nil), SQLITE_OK)
         sqlite3_close(raw)
 
         let migrated = try SQLiteStore(path: url.path)

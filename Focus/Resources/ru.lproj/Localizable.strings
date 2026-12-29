@@ -186,3 +186,20 @@
 "flow.noLimit.short" = "Без лимита";
 "flow.finish" = "Завершить сессию";
 "flow.menu.accessibility" = "Секундомер Luma Flow";
+
+"task.title" = "Задача";
+"task.none" = "Без задачи";
+"task.choose" = "Выбрать задачу";
+"task.locked" = "Задача закреплена за текущей рабочей сессией";
+"task.new" = "Новая задача…";
+"task.manage" = "Управление задачами";
+"task.completeSelected" = "Завершить выбранную задачу";
+"task.complete" = "Отметить выполненной";
+"task.completed" = "Выполненные задачи";
+"task.reopen" = "Вернуть в работу";
+"task.edit" = "Переименовать задачу…";
+"task.name" = "Название задачи";
+"task.name.required" = "Введите название задачи.";
+"task.completedName" = "%@ (выполнена)";
+"task.error.project" = "Выберите задачу выбранного проекта.";
+"analytics.byTask" = "По задачам";

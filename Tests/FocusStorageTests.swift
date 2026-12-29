@@ -3,6 +3,123 @@ import SQLite3
 import XCTest
 
 final class FocusStorageTests: XCTestCase {
+    func testProjectTasksTrackPomodoroAndFlowAndPreserveSelection() async throws {
+        try await MainActor.run {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("luma-tasks-\(UUID()).sqlite3")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let store = try SQLiteStore(path: url.path)
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now },
+                                            date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Development", color: .purple))
+            let project = try XCTUnwrap(timer.selectedProjectID)
+            XCTAssertFalse(timer.createTask(projectID: project, name: "   "))
+            XCTAssertFalse(timer.createTask(projectID: UUID(), name: "Invalid project"))
+            XCTAssertTrue(timer.createTask(projectID: project, name: "First"))
+            let first = try XCTUnwrap(timer.selectedTaskID)
+            XCTAssertTrue(timer.createTask(projectID: project, name: "Second"))
+            let second = try XCTUnwrap(timer.selectedTaskID)
+            XCTAssertEqual(timer.tasks(for: project).count, 2)
+            timer.selectTask(first)
+            timer.toggle()
+            now = 40
+            timer.toggle()
+            timer.selectTask(second)
+            timer.setTaskCompleted(first, completed: true)
+            XCTAssertEqual(timer.selectedTaskID, first)
+            XCTAssertFalse(try XCTUnwrap(timer.selectedTask).isCompleted)
+            XCTAssertFalse(timer.canCompleteTask(first))
+
+            let restored = try TimerController(store: store, defaults: nil, now: { now },
+                                               date: { start.addingTimeInterval(now) })
+            XCTAssertEqual(restored.selectedTaskID, first)
+            XCTAssertEqual(restored.snapshot.state, .paused)
+            now = 100
+            restored.toggle()
+            now = 120
+            restored.skip()
+            let firstRecord = try XCTUnwrap(store.history().first)
+            XCTAssertEqual(firstRecord.session.taskID, first)
+            XCTAssertEqual(firstRecord.taskName, "First")
+            XCTAssertEqual(firstRecord.session.actualDuration, 60)
+            restored.setTaskCompleted(first, completed: true)
+            XCTAssertNil(restored.selectedTaskID)
+            XCTAssertTrue(try XCTUnwrap(restored.tasks.first { $0.id == first }).isCompleted)
+            restored.selectTask(first)
+            XCTAssertNil(restored.selectedTaskID)
+            restored.setTaskCompleted(first, completed: false)
+            restored.selectTask(second)
+            restored.selectMode(.flow)
+            restored.toggle()
+            now = 150
+            restored.finishFlow()
+            let records = try store.history()
+            XCTAssertEqual(records.count, 2)
+            XCTAssertTrue(records[0].session.isFlow)
+            XCTAssertEqual(records[0].session.taskID, second)
+            XCTAssertEqual(records[0].session.actualDuration, 30)
+            XCTAssertTrue(restored.editTask(first, name: "Renamed"))
+            XCTAssertEqual(try store.history().first { $0.id == firstRecord.id }?.taskName, "Renamed")
+
+            let reopened = try SQLiteStore(path: url.path)
+            let fresh = try TimerController(store: reopened, defaults: nil, now: { now },
+                                            date: { start.addingTimeInterval(now) })
+            XCTAssertEqual(fresh.selectedTaskID, second)
+            XCTAssertEqual(fresh.tasks(for: project).count, 2)
+            XCTAssertTrue(fresh.createProject(name: "Other", color: .blue))
+            XCTAssertNil(fresh.selectedTaskID)
+            fresh.selectTask(second)
+            XCTAssertNil(fresh.selectedTaskID)
+            fresh.selectProject(project)
+            fresh.selectTask(second)
+            fresh.setArchived(project, archived: true)
+            XCTAssertNil(fresh.selectedProjectID)
+            XCTAssertNil(fresh.selectedTaskID)
+            XCTAssertEqual(try reopened.history().count, 2)
+        }
+    }
+
+    func testHistoryTaskAssignmentRejectsOtherProjectsAndUpdatesAnalytics() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            let now = Date(timeIntervalSince1970: 1_700_000_000)
+            let start = now.addingTimeInterval(-3600)
+            let timer = try TimerController(store: store, defaults: nil, now: { 0 }, date: { now })
+            XCTAssertTrue(timer.createProject(name: "A", color: .blue))
+            let project = try XCTUnwrap(timer.selectedProjectID)
+            XCTAssertTrue(timer.createTask(projectID: project, name: "Task A"))
+            let task = try XCTUnwrap(timer.selectedTaskID)
+            XCTAssertTrue(timer.createProject(name: "B", color: .pink))
+            let other = try XCTUnwrap(timer.selectedProjectID)
+            XCTAssertThrowsError(try timer.createHistorySession(HistorySessionInput(
+                projectID: other, startedAt: start, duration: 60, taskID: task
+            )))
+            XCTAssertTrue(try store.history().isEmpty)
+            try timer.createHistorySession(HistorySessionInput(
+                projectID: project, startedAt: start, duration: 60, taskID: task
+            ))
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertThrowsError(try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: other, startedAt: start, duration: 60, taskID: task
+            )))
+            XCTAssertEqual(try store.history(), [record])
+            let range = DateInterval(start: start, duration: 3600)
+            let segment = try XCTUnwrap(store.analyticsSegments(in: range).first)
+            XCTAssertEqual(segment.taskID, task)
+            XCTAssertEqual(segment.taskName, "Task A")
+            XCTAssertEqual(segment.actualDuration, 60)
+            timer.setTaskCompleted(task, completed: true)
+            XCTAssertEqual(try store.history().first?.session.taskID, task)
+            try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: other, startedAt: start, duration: 120
+            ))
+            XCTAssertNil(try store.history().first?.session.taskID)
+            XCTAssertNil(try store.analyticsSegments(in: range).first?.taskID)
+            XCTAssertEqual(try store.analyticsSegments(in: range).first?.actualDuration, 120)
+        }
+    }
+
     func testFlowSessionRecordsElapsedTimeAndPreservesModeInHistory() async throws {
         try await MainActor.run {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("luma-flow-\(UUID()).sqlite3")
