@@ -97,6 +97,18 @@ struct LumaThemeHost<Content: View>: View {
     }
 }
 
+/// Align labels and values without relying on the system Form's gray background.
+struct LumaLabelStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            configuration.label
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 10)
+            configuration.content
+        }
+    }
+}
+
 /// The Solar mark is shared by every theme. The icon generator uses the same normalized geometry.
 struct LumaMark: Shape {
     func path(in rect: CGRect) -> Path {

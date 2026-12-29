@@ -225,6 +225,97 @@ final class SQLiteStore {
         }
     }
 
+    func createHistorySession(_ input: HistorySessionInput, now: Date) throws {
+        try validateHistoryInput(input)
+        let end = input.startedAt.addingTimeInterval(input.duration)
+        guard end <= now else { throw HistoryEditError.futureSession }
+        let id = UUID()
+        try transaction {
+            try execute("""
+                INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'completed')
+                """, [
+                    .uuid(id), .uuid(input.projectID), .date(input.startedAt), .date(end),
+                    .real(input.duration), .real(input.duration)
+                ])
+            try insertHistorySegment(sessionID: id, input: input, end: end)
+        }
+    }
+
+    func editHistorySession(_ id: UUID, input: HistorySessionInput, now: Date) throws {
+        try validateHistoryInput(input)
+        try transaction {
+            guard let original = try query("""
+                SELECT started_at, ended_at, actual_duration FROM sessions
+                WHERE id = ? AND status != 'active' AND actual_duration > 0
+                """, [.uuid(id)], map: { row in
+                    (start: Date(timeIntervalSince1970: sqlite3_column_double(row, 0)),
+                     end: date(row, 1), duration: sqlite3_column_double(row, 2))
+                }).first else { throw HistoryEditError.unavailable }
+
+            let delta = input.startedAt.timeIntervalSince(original.start)
+            let durationChanged = input.duration != original.duration
+            let end: Date?
+            if durationChanged {
+                end = input.startedAt.addingTimeInterval(input.duration)
+            } else {
+                end = original.end?.addingTimeInterval(delta)
+            }
+            if durationChanged || delta != 0 {
+                let sessionEnd = end ?? input.startedAt.addingTimeInterval(input.duration)
+                guard sessionEnd <= now else { throw HistoryEditError.futureSession }
+                if !durationChanged {
+                    let segments = try segments(for: id)
+                    guard segments.allSatisfy({ $0.endedAt.addingTimeInterval(delta) <= now }) else {
+                        throw HistoryEditError.futureSession
+                    }
+                }
+            }
+            try execute("""
+                UPDATE sessions SET project_id = ?, started_at = ?, ended_at = ?, actual_duration = ?
+                WHERE id = ?
+                """, [.uuid(input.projectID), .date(input.startedAt), .date(end), .real(input.duration), .uuid(id)])
+
+            if durationChanged, let end {
+                // A manual duration correction represents one continuous focus interval.
+                try execute("DELETE FROM session_segments WHERE session_id = ?", [.uuid(id)])
+                try insertHistorySegment(sessionID: id, input: input, end: end)
+            } else if delta != 0 {
+                // Moving a session in time preserves each confirmed focus segment and pause.
+                try execute("""
+                    UPDATE session_segments SET started_at = started_at + ?, ended_at = ended_at + ?
+                    WHERE session_id = ?
+                    """, [.real(delta), .real(delta), .uuid(id)])
+            }
+        }
+    }
+
+    func deleteHistorySession(_ id: UUID) throws {
+        try transaction {
+            let available = try query("""
+                SELECT 1 FROM sessions WHERE id = ? AND status != 'active' AND actual_duration > 0
+                """, [.uuid(id)]) { _ in true }.first ?? false
+            guard available else { throw HistoryEditError.unavailable }
+            try execute("DELETE FROM session_segments WHERE session_id = ?", [.uuid(id)])
+            try execute("DELETE FROM sessions WHERE id = ?", [.uuid(id)])
+        }
+    }
+
+    private func validateHistoryInput(_ input: HistorySessionInput) throws {
+        guard input.duration.isFinite, input.duration > 0,
+              input.startedAt.timeIntervalSince1970.isFinite,
+              input.startedAt.addingTimeInterval(input.duration).timeIntervalSince1970.isFinite else {
+            throw HistoryEditError.invalidDuration
+        }
+    }
+
+    private func insertHistorySegment(sessionID: UUID, input: HistorySessionInput, end: Date) throws {
+        try execute("""
+            INSERT INTO session_segments(id, session_id, started_at, ended_at, actual_duration)
+            VALUES (?, ?, ?, ?, ?)
+            """, [.uuid(UUID()), .uuid(sessionID), .date(input.startedAt), .date(end), .real(input.duration)])
+    }
+
     func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
         try query("""
             SELECT g.session_id, s.project_id, p.name, p.color,

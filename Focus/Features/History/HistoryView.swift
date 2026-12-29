@@ -3,11 +3,15 @@ import SwiftUI
 struct HistoryView: View {
     let timer: TimerController
     let language: LanguageSettings
+    let preferences: PreferencesStore
     @Environment(\.lumaTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var records: [HistoryEntry] = []
     @State private var limit = 100
     @State private var loadFailed = false
+    @State private var editor: HistoryEditorSelection?
+    @State private var deletingRecord: HistoryEntry?
+    @State private var actionError: String?
 
     private var locale: Locale { Locale(identifier: language.selection.localization) }
 
@@ -20,8 +24,26 @@ struct HistoryView: View {
                 Text(language.text("history.savedCount", records.count))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Button {
+                    editor = HistoryEditorSelection(record: nil)
+                } label: {
+                    Label(language.text("history.add"), systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(timer.hasPendingSave)
             }
             .padding(20)
+
+            if let actionError {
+                HStack {
+                    Label(actionError, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(language.text("common.dismiss")) { self.actionError = nil }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            }
 
             if loadFailed {
                 ContentUnavailableView {
@@ -59,6 +81,19 @@ struct HistoryView: View {
         .background(theme.palette(dark: colorScheme == .dark).background)
         .onAppear(perform: reload)
         .onChange(of: timer.historyRevision) { _, _ in reload() }
+        .sheet(item: $editor) { selection in
+            HistorySessionEditor(timer: timer, language: language, record: selection.record,
+                                 defaultMinutes: preferences.value.intervals.focusMinutes)
+        }
+        .alert(language.text("history.delete.title"), isPresented: Binding(
+            get: { deletingRecord != nil },
+            set: { if !$0 { deletingRecord = nil } }
+        ), presenting: deletingRecord) { record in
+            Button(language.text("history.delete"), role: .destructive) { delete(record) }
+            Button(language.text("common.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(language.text("history.delete.detail"))
+        }
     }
 
     private func row(_ record: HistoryEntry) -> some View {
@@ -85,8 +120,36 @@ struct HistoryView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            HStack(spacing: 12) {
+                Button {
+                    editor = HistoryEditorSelection(record: record)
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .help(language.text("history.edit"))
+                .accessibilityLabel(language.text("history.edit"))
+                Button {
+                    deletingRecord = record
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help(language.text("history.delete"))
+                .accessibilityLabel(language.text("history.delete"))
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .disabled(timer.hasPendingSave)
         }
         .padding(.vertical, 5)
+    }
+
+    private func delete(_ record: HistoryEntry) {
+        do {
+            try timer.deleteHistorySession(record.id)
+            actionError = nil
+        } catch {
+            actionError = language.text((error as? HistoryEditError)?.localizationKey ?? "storage.error")
+        }
     }
 
     private func reload() {
@@ -94,5 +157,145 @@ struct HistoryView: View {
             records = try timer.history(limit: limit)
             loadFailed = false
         } catch { loadFailed = true }
+    }
+}
+
+private struct HistoryEditorSelection: Identifiable {
+    let id = UUID()
+    let record: HistoryEntry?
+}
+
+private struct HistorySessionEditor: View {
+    let timer: TimerController
+    let language: LanguageSettings
+    let record: HistoryEntry?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.lumaTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var projectID: UUID?
+    @State private var startedAt: Date
+    @State private var minutes: String
+    @State private var seconds: String
+    @State private var saveError: String?
+    private let initialSeconds: Double
+    private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+
+    init(timer: TimerController, language: LanguageSettings, record: HistoryEntry?, defaultMinutes: Int) {
+        self.timer = timer
+        self.language = language
+        self.record = record
+        let duration = record?.session.actualDuration ?? Double(defaultMinutes * 60)
+        let wholeSeconds = max(1, duration.rounded(.down))
+        initialSeconds = wholeSeconds
+        _projectID = State(initialValue: record?.session.projectID)
+        _startedAt = State(initialValue: record?.session.startedAt ?? Date().addingTimeInterval(-duration))
+        _minutes = State(initialValue: String(Int(wholeSeconds / 60)))
+        _seconds = State(initialValue: String(Int(wholeSeconds.truncatingRemainder(dividingBy: 60))))
+    }
+
+    private var duration: TimeInterval? {
+        guard let minute = Int(minutes.trimmingCharacters(in: .whitespaces)), minute >= 0,
+              let second = Int(seconds.trimmingCharacters(in: .whitespaces)), (0...59).contains(second) else { return nil }
+        let value = Double(minute) * 60 + Double(second)
+        guard value > 0 else { return nil }
+        // Keep subsecond timer precision if the displayed duration was left unchanged.
+        if let record, value == initialSeconds { return record.session.actualDuration }
+        return value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(language.text(record == nil ? "history.add" : "history.edit"))
+                .font(.title2.weight(.semibold))
+
+            VStack(spacing: 0) {
+                LabeledContent(language.text("history.project")) {
+                    Picker("", selection: $projectID) {
+                        Text(language.text("project.none")).tag(nil as UUID?)
+                        ForEach(timer.projects) { project in
+                            Text(project.isArchived ? language.text("history.archivedProject", project.name) : project.name)
+                                .tag(Optional(project.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .accessibilityLabel(language.text("history.project"))
+                }
+                .padding(.vertical, 11)
+                Rectangle().fill(palette.border).frame(height: 1)
+
+                LabeledContent(language.text("history.startedAt")) {
+                    DatePicker("", selection: $startedAt, displayedComponents: [.date, .hourAndMinute])
+                        .labelsHidden()
+                        .accessibilityLabel(language.text("history.startedAt"))
+                }
+                .padding(.vertical, 11)
+                Rectangle().fill(palette.border).frame(height: 1)
+
+                LabeledContent(language.text("history.focusDuration")) {
+                    HStack(spacing: 8) {
+                        TextField("", text: $minutes)
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 65)
+                            .accessibilityLabel(language.text("settings.minutes"))
+                        Text(language.text("settings.minutes")).foregroundStyle(.secondary)
+                        TextField("", text: $seconds)
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 44)
+                            .accessibilityLabel(language.text("history.seconds"))
+                        Text(language.text("history.seconds")).foregroundStyle(.secondary)
+                    }
+                    .monospacedDigit()
+                }
+                .padding(.vertical, 11)
+            }
+            .labeledContentStyle(LumaLabelStyle())
+            .padding(.horizontal, 15)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 13))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13).strokeBorder(palette.border, lineWidth: 1)
+            }
+
+            if let record, let duration, duration != record.session.actualDuration {
+                Text(language.text("history.durationCorrection"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button(language.text("common.cancel")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(language.text("project.save"), action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(duration == nil || timer.hasPendingSave)
+            }
+        }
+        .padding(20)
+        .frame(width: 465)
+        .background(palette.background)
+        .environment(\.locale, Locale(identifier: language.selection.localization))
+    }
+
+    private func save() {
+        guard let duration else { return }
+        let input = HistorySessionInput(projectID: projectID, startedAt: startedAt, duration: duration)
+        do {
+            if let record {
+                try timer.editHistorySession(record.id, input: input)
+            } else {
+                try timer.createHistorySession(input)
+            }
+            dismiss()
+        } catch {
+            saveError = language.text((error as? HistoryEditError)?.localizationKey ?? "storage.error")
+        }
     }
 }

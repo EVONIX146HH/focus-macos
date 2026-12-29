@@ -269,6 +269,27 @@ final class TimerController {
         try store.history(limit: limit)
     }
 
+    func createHistorySession(_ input: HistorySessionInput) throws {
+        guard !hasPendingSave else { throw HistoryEditError.pendingSave }
+        try store.createHistorySession(input, now: wallTime())
+        historyRevision += 1
+        analyticsRevision += 1
+    }
+
+    func editHistorySession(_ id: UUID, input: HistorySessionInput) throws {
+        guard !hasPendingSave else { throw HistoryEditError.pendingSave }
+        try store.editHistorySession(id, input: input, now: wallTime())
+        historyRevision += 1
+        analyticsRevision += 1
+    }
+
+    func deleteHistorySession(_ id: UUID) throws {
+        guard !hasPendingSave else { throw HistoryEditError.pendingSave }
+        try store.deleteHistorySession(id)
+        historyRevision += 1
+        analyticsRevision += 1
+    }
+
     func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
         try store.analyticsSegments(in: interval)
     }

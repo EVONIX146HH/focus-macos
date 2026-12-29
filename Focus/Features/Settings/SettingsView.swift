@@ -50,7 +50,7 @@ struct SettingsView: View {
         }
         .foregroundStyle(palette.ink)
         .toggleStyle(.switch)
-        .labeledContentStyle(SettingsLabelStyle())
+        .labeledContentStyle(LumaLabelStyle())
         .onDisappear { hotKeys.resumeAfterRecording() }
         .onAppear {
             refreshSystemSettings()
@@ -404,18 +404,6 @@ private struct SettingsPanel<Content: View>: View {
                     RoundedRectangle(cornerRadius: 13).strokeBorder(palette.border, lineWidth: 1)
                 }
             }
-        }
-    }
-}
-
-/// Align labels and values without relying on the system Form's gray background.
-private struct SettingsLabelStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            configuration.label
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 10)
-            configuration.content
         }
     }
 }

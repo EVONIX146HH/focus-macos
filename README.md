@@ -79,7 +79,7 @@ xcodebuild -project Focus.xcodeproj -scheme Focus -destination 'platform=macOS' 
 
 Choose a project from the project pill before starting a focus session. **New Project…** creates a project; **Manage Projects** edits, archives or restores it. During a focus session the project remains fixed, including during pauses. You can change projects during a break or after ending the current session.
 
-The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded.
+The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded. Add missed sessions manually, edit the project, start time or duration, or delete a session after confirmation. Project and start-time corrections preserve recorded focus segments. Changing a duration replaces its segments with one continuous interval. History changes update Crystal and focus-goal progress.
 
 Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Switching from the current period to Day selects today; historical periods retain their selected date, and returning to the current period restores today. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
@@ -231,7 +231,7 @@ Release bundle size: approximately 4.1 MB, including the app icon. The timer vie
 ## Roadmap
 
 - Additional calendar insights.
-- Session editing and enhanced insights.
+- Enhanced insights.
 
 ## Русский
 

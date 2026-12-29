@@ -162,3 +162,18 @@
 "goals.weekly" = "Weekly goal";
 "goals.detail" = "Set a goal in minutes, or enter 0 to disable it. Progress uses saved focus time across all projects.";
 "goals.progress" = "%1$@ / %2$@";
+
+"history.add" = "Add session";
+"history.edit" = "Edit session";
+"history.delete" = "Delete";
+"history.delete.title" = "Delete this session?";
+"history.delete.detail" = "Its focus time will also be removed from analytics and goals.";
+"history.project" = "Project";
+"history.archivedProject" = "%@ (archived)";
+"history.startedAt" = "Start";
+"history.focusDuration" = "Focus duration";
+"history.seconds" = "s";
+"history.durationCorrection" = "Changing the duration saves one continuous focus interval in place of its original segments.";
+"history.error.duration" = "Enter a valid focus duration greater than zero.";
+"history.error.future" = "The session must end before the current time.";
+"history.error.unavailable" = "This session is no longer available for editing.";

@@ -60,3 +60,25 @@ struct HistoryEntry: Identifiable, Equatable, Sendable {
 
     var id: UUID { session.id }
 }
+
+struct HistorySessionInput: Equatable, Sendable {
+    let projectID: UUID?
+    let startedAt: Date
+    let duration: TimeInterval
+}
+
+enum HistoryEditError: Error {
+    case invalidDuration
+    case futureSession
+    case unavailable
+    case pendingSave
+
+    var localizationKey: String {
+        switch self {
+        case .invalidDuration: "history.error.duration"
+        case .futureSession: "history.error.future"
+        case .unavailable: "history.error.unavailable"
+        case .pendingSave: "storage.pending"
+        }
+    }
+}

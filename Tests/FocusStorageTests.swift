@@ -161,6 +161,114 @@ final class FocusStorageTests: XCTestCase {
         }
     }
 
+    func testHistoryEditsPreservePausesAndUpdateAnalyticsWithoutChangingActiveTimer() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now },
+                                            date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Original", color: .purple))
+            timer.toggle()
+            now = 60
+            timer.toggle()
+            now = 300
+            timer.toggle()
+            now = 330
+            timer.skip()
+            let record = try XCTUnwrap(store.history().first)
+            let originalSegments = try store.segments(for: record.id)
+            XCTAssertEqual(originalSegments.map(\.actualDuration), [60, 30])
+            XCTAssertTrue(timer.createProject(name: "Corrected", color: .teal))
+            let correctedProject = try XCTUnwrap(timer.selectedProjectID)
+            timer.selectPhase(.focus)
+            timer.toggle()
+            let activeState = try store.loadTimerState()
+            let timerSnapshot = timer.snapshot
+            let historyRevision = timer.historyRevision
+            let analyticsRevision = timer.analyticsRevision
+
+            try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: correctedProject, startedAt: start, duration: 90
+            ))
+            XCTAssertEqual(try store.segments(for: record.id), originalSegments)
+            XCTAssertEqual(try store.history().first?.session.projectID, correctedProject)
+            XCTAssertEqual(timer.historyRevision, historyRevision + 1)
+            XCTAssertEqual(timer.analyticsRevision, analyticsRevision + 1)
+
+            let movedStart = start.addingTimeInterval(-86_400)
+            try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: nil, startedAt: movedStart, duration: 90
+            ))
+            let movedSegments = try store.segments(for: record.id)
+            XCTAssertEqual(movedSegments.map(\.id), originalSegments.map(\.id))
+            XCTAssertEqual(movedSegments.map(\.actualDuration), [60, 30])
+            XCTAssertEqual(movedSegments[1].startedAt, movedStart.addingTimeInterval(300))
+            XCTAssertEqual(try store.history().first?.session.endedAt, movedStart.addingTimeInterval(330))
+            XCTAssertTrue(try store.analyticsSegments(in: DateInterval(start: start, duration: 3600)).isEmpty)
+
+            try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: correctedProject, startedAt: movedStart, duration: 120
+            ))
+            let edited = try XCTUnwrap(store.history().first?.session)
+            XCTAssertEqual(edited.actualDuration, 120)
+            XCTAssertEqual(edited.status, .endedEarly)
+            XCTAssertEqual(edited.endedAt, movedStart.addingTimeInterval(120))
+            let range = DateInterval(start: movedStart, duration: 3600)
+            let analytics = try store.analyticsSegments(in: range)
+            XCTAssertEqual(analytics.count, 1)
+            XCTAssertEqual(analytics.first?.actualDuration, 120)
+            XCTAssertEqual(analytics.first?.projectID, correctedProject)
+
+            try timer.deleteHistorySession(record.id)
+            XCTAssertTrue(try store.history().isEmpty)
+            XCTAssertTrue(try store.segments(for: record.id).isEmpty)
+            XCTAssertTrue(try store.analyticsSegments(in: range).isEmpty)
+            XCTAssertEqual(try store.loadTimerState(), activeState)
+            XCTAssertEqual(timer.snapshot, timerSnapshot)
+            XCTAssertEqual(timer.historyRevision, historyRevision + 4)
+            XCTAssertEqual(timer.analyticsRevision, analyticsRevision + 4)
+        }
+    }
+
+    func testManualHistorySessionPersistsAndInvalidChangesRollBack() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            let now = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { 0 }, date: { now })
+            let start = now.addingTimeInterval(-3600)
+            let input = HistorySessionInput(projectID: nil, startedAt: start, duration: 1500)
+            try timer.createHistorySession(input)
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertEqual(record.session.status, .completed)
+            XCTAssertEqual(record.session.plannedDuration, 1500)
+            XCTAssertEqual(record.session.actualDuration, 1500)
+            XCTAssertEqual(record.session.endedAt, start.addingTimeInterval(1500))
+            let segments = try store.segments(for: record.id)
+            XCTAssertEqual(segments.count, 1)
+            XCTAssertEqual(segments.first?.actualDuration, 1500)
+            let revision = timer.historyRevision
+            XCTAssertThrowsError(try timer.createHistorySession(HistorySessionInput(
+                projectID: nil, startedAt: now, duration: 1
+            )))
+            XCTAssertThrowsError(try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: nil, startedAt: start, duration: 0
+            )))
+            XCTAssertThrowsError(try timer.editHistorySession(record.id, input: HistorySessionInput(
+                projectID: UUID(), startedAt: start, duration: 60
+            )))
+            XCTAssertEqual(try store.history(), [record])
+            XCTAssertEqual(try store.segments(for: record.id), segments)
+            XCTAssertEqual(timer.historyRevision, revision)
+            timer.toggle()
+            let active = try XCTUnwrap(store.loadTimerState()?.activeSession)
+            XCTAssertThrowsError(try timer.editHistorySession(active.id, input: input))
+            XCTAssertThrowsError(try timer.deleteHistorySession(active.id))
+            XCTAssertEqual(try store.loadTimerState()?.activeSession, active)
+            XCTAssertEqual(try store.history(), [record])
+        }
+    }
+
     func testSQLiteTransactionRollsBackInvalidSessionAndRetriesAreIdempotent() throws {
         let store = try SQLiteStore()
         let engine = TimerEngine()

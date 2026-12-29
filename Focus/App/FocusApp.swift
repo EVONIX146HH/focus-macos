@@ -49,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let benchmarkCloseAnalytics = arguments.contains("--benchmark-close-analytics")
         let benchmarkAnalytics = arguments.contains("--benchmark-analytics") || benchmarkCloseAnalytics
         let benchmarkSettings = arguments.contains("--benchmark-settings")
-        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings
+        let benchmarkHistory = arguments.contains("--benchmark-history")
+        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings || benchmarkHistory
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
         let preferences = PreferencesStore(defaults: defaults)
@@ -88,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .appendingPathComponent("focus-benchmark-\(UUID().uuidString).sqlite3")
                 benchmarkDatabaseURL = url
                 store = try SQLiteStore(path: url.path)
-                if benchmarkAnalytics { try seedAnalyticsBenchmark(store) }
+                if benchmarkAnalytics || benchmarkHistory { try seedAnalyticsBenchmark(store) }
             } else {
                 store = try SQLiteStore.applicationStore()
             }
@@ -170,6 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.workspaceWindowController?.close()
                 }
             }
+        } else if benchmarkHistory {
+            DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showHistory() }
         } else if benchmarkSettings || arguments.contains("--show-settings") {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
         } else if benchmarkWindow || arguments.contains("--show-window") {

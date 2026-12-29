@@ -65,7 +65,7 @@ private struct WorkspaceView: View {
             Group {
                 switch navigation.section {
                 case .analytics: AnalyticsView(timer: timer, language: language, preferences: preferences)
-                case .history: HistoryView(timer: timer, language: language)
+                case .history: HistoryView(timer: timer, language: language, preferences: preferences)
                 case .settings:
                     SettingsView(preferences: preferences, language: language, notifications: notifications,
                                  loginItem: loginItem, hotKeys: hotKeys)
