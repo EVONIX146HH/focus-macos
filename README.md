@@ -52,6 +52,7 @@ All screenshots show Luma 0.7.4 in Solar Dark with demonstration projects and sa
 
 - Configurable focus, short break and long break durations (25/5/15 minutes by default), with a configurable number of focus sessions per cycle (four by default).
 - Start, pause, resume, reset, skip, and select an interval before starting.
+- Flow Mode stopwatch for open-ended focus sessions, with pause/resume and manual completion, available in the main window and menu-bar popover.
 - An Aurora timer window and compact menu-bar popover with native Liquid Glass controls.
 - A theme-aware countdown in the system menu bar, with distinct focus, break and paused states.
 - English (default), Russian and system-language options. Change languages in Settings without restarting.
@@ -76,6 +77,8 @@ Build and test from a terminal:
 xcodebuild -project Focus.xcodeproj -scheme Focus -configuration Release -destination 'platform=macOS' -derivedDataPath DerivedData build
 xcodebuild -project Focus.xcodeproj -scheme Focus -destination 'platform=macOS' -derivedDataPath DerivedData test
 ```
+
+Select **Flow** to work without a deadline. The timer counts upward, and sessions end when you press the stop button. The elapsed active time is recorded in History and contributes to Crystal analytics and goals; Flow sessions do not advance the Pomodoro cycle.
 
 Choose a project from the project pill before starting a focus session. **New Project…** creates a project; **Manage Projects** edits, archives or restores it. During a focus session the project remains fixed, including during pauses. You can change projects during a break or after ending the current session.
 
@@ -145,9 +148,9 @@ There is one periodic display timer while a session is running and none while it
 
 ### Local SQLite data
 
-The database is stored at `~/Library/Application Support/Focus/focus.sqlite3`. Projects, focus sessions, actual active segments and a timer checkpoint are stored in the versioned schema. Active segments are persisted on pause, skip, reset, sleep, quit or completion; the checkpoint is also saved at start and resume. Time on a break or pause is never added to focus history. The display tick performs no database writes. Archived projects retain their historical session links.
+The database is stored at `~/Library/Application Support/Focus/focus.sqlite3`. Projects, focus sessions, actual active segments and a timer checkpoint are stored in the versioned schema. Active segments are persisted on pause, skip, reset, sleep, quit or completion (including manual Flow completion); the checkpoint is also saved at start and resume. Time on a break or pause is never added to focus history. The display tick performs no database writes. Archived projects retain their historical session links.
 
-Schema v2 adds a date-range index to existing SQLite databases without replacing previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks.
+Schema v2 added a date-range index. Schema v3 adds the session mode, defaulting existing records to Pomodoro, without replacing previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks.
 
 Previous 0.1/0.2 timer checkpoints are migrated on first launch. History begins with newly recorded focus time because earlier releases did not record sessions. The session, segment and checkpoint commit atomically. If a transaction fails, Focus preserves the transition in memory, stops the timer and offers a retry rather than duplicating the session.
 
@@ -178,7 +181,7 @@ For repeatable Release measurements, launch with an isolated temporary SQLite da
 open -n DerivedData/Build/Products/Release/Focus.app --args --benchmark-running
 ```
 
-Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-phase shortBreak` or `--benchmark-phase longBreak` to benchmark a break with isolated preferences. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
+Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-phase shortBreak` or `--benchmark-phase longBreak` to benchmark a break with isolated preferences. Add `--benchmark-flow` to preview or benchmark the stopwatch. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
 
 ### Baseline (0.1.0, December 25, 2026)
 

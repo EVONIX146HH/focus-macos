@@ -134,7 +134,7 @@
 "notification.test.body" = "Notifications are working.";
 "settings.shortcut.toggle" = "Start / Pause";
 "settings.shortcut.reset" = "Reset timer";
-"settings.shortcut.skip" = "Skip interval";
+"settings.shortcut.skip" = "Skip interval / finish Flow";
 "settings.shortcut.openMenu" = "Open menu bar timer";
 "settings.shortcut.analytics" = "Open analytics";
 "settings.shortcut.settings" = "Open settings";
@@ -177,3 +177,12 @@
 "history.error.duration" = "Enter a valid focus duration greater than zero.";
 "history.error.future" = "The session must end before the current time.";
 "history.error.unavailable" = "This session is no longer available for editing.";
+
+"mode.selector" = "Timer mode";
+"mode.pomodoro" = "Pomodoro";
+"mode.flow" = "Flow";
+"flow.elapsed" = "Focus elapsed";
+"flow.noLimit" = "Focus without a time limit";
+"flow.noLimit.short" = "No limit";
+"flow.finish" = "Finish session";
+"flow.menu.accessibility" = "Luma Flow stopwatch";

@@ -11,6 +11,53 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(snapshot.progress, 0)
     }
 
+    func testFlowCountsUpWithoutDeadlineAndExcludesPausedTime() throws {
+        var engine = TimerEngine()
+        XCTAssertTrue(engine.selectMode(.flow))
+        XCTAssertEqual(engine.snapshot(at: 0).timeText, "00:00")
+        XCTAssertEqual(engine.snapshot(at: 0).mode, .flow)
+        XCTAssertEqual(engine.snapshot(at: 0).durationSeconds, 0)
+        engine.start(at: 10)
+        XCTAssertEqual(engine.snapshot(at: 71.9).timeText, "01:01")
+        XCTAssertFalse(engine.advanceIfFinished(at: 3810))
+        XCTAssertEqual(engine.snapshot(at: 3810).timeText, "01:03:20")
+        XCTAssertFalse(engine.selectPhase(.shortBreak))
+        XCTAssertFalse(engine.selectMode(.pomodoro))
+        engine.pause(at: 3810.5)
+        XCTAssertEqual(engine.elapsed(at: 5000), 3800.5, accuracy: 0.001)
+        let data = try JSONEncoder().encode(engine.checkpoint(at: 5000))
+        let checkpoint = try JSONDecoder().decode(TimerCheckpoint.self, from: data)
+        var restored = TimerEngine(checkpoint: checkpoint)
+        XCTAssertEqual(restored.mode, .flow)
+        XCTAssertEqual(restored.state, .paused)
+        restored.start(at: 100)
+        XCTAssertEqual(restored.elapsed(at: 110), 3810.5, accuracy: 0.001)
+        restored.reset()
+        XCTAssertEqual(restored.snapshot(at: 120).timeText, "00:00")
+        XCTAssertEqual(restored.snapshot(at: 120).mode, .flow)
+        XCTAssertTrue(restored.selectMode(.pomodoro))
+        XCTAssertEqual(restored.snapshot(at: 120).timeText, "25:00")
+    }
+
+    func testFlowDoesNotChangePomodoroCycleOrUseIntervalConfiguration() {
+        var engine = TimerEngine(configuration: TimerConfiguration(focusDuration: 10))
+        engine.start(at: 0)
+        XCTAssertTrue(engine.advanceIfFinished(at: 10))
+        XCTAssertEqual(engine.completedFocusSessions, 1)
+        XCTAssertTrue(engine.selectMode(.flow))
+        engine.start(at: 20)
+        XCTAssertFalse(engine.applyConfiguration(TimerConfiguration(focusDuration: 20)))
+        XCTAssertFalse(engine.advanceIfFinished(at: 2000))
+        engine.skip()
+        XCTAssertEqual(engine.mode, .flow)
+        XCTAssertEqual(engine.completedFocusSessions, 1)
+        XCTAssertTrue(engine.applyConfiguration(TimerConfiguration(focusDuration: 20)))
+        XCTAssertEqual(engine.snapshot(at: 2000).timeText, "00:00")
+        XCTAssertTrue(engine.selectMode(.pomodoro))
+        XCTAssertEqual(engine.snapshot(at: 2000).timeText, "00:20")
+        XCTAssertEqual(engine.completedFocusSessions, 1)
+    }
+
     func testTimerUsesMonotonicElapsedTimeAndDoesNotNeedTicks() {
         var engine = TimerEngine()
         engine.start(at: 100)

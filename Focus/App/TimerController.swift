@@ -72,7 +72,7 @@ final class TimerController {
         }
 
         if let session = stored?.activeSession,
-           engine.phase != .focus || engine.state != .paused || session.status != .active {
+           engine.phase != .focus || engine.state != .paused || session.status != .active || session.isFlow != (engine.mode == .flow) {
             throw SQLiteStoreError(message: "Inconsistent active focus checkpoint")
         }
         tracker = FocusSessionTracker(restoring: stored?.activeSession)
@@ -120,12 +120,14 @@ final class TimerController {
         var nextTracker = tracker
         var segment: FocusSegment?
         if next.state == .running {
-            segment = nextTracker.pause(remaining: engine.remaining(at: now))
+            segment = nextTracker.pause(elapsed: engine.elapsed(at: now))
             next.pause(at: now)
         } else {
             if next.phase == .focus {
                 nextTracker.begin(
-                    projectID: selectedProjectID, remaining: next.remaining(at: now), at: wallTime()
+                    projectID: selectedProjectID, elapsed: next.elapsed(at: now),
+                    plannedDuration: next.mode == .pomodoro ? next.remaining(at: now) : nil,
+                    mode: next.mode, at: wallTime()
                 )
             }
             next.start(at: now)
@@ -134,7 +136,20 @@ final class TimerController {
     }
 
     func reset() { endEarly(skip: false) }
-    func skip() { endEarly(skip: true) }
+    func skip() {
+        if engine.mode == .flow { finishFlow() }
+        else { endEarly(skip: true) }
+    }
+
+    func finishFlow() {
+        guard engine.mode == .flow, engine.state != .ready, !hasPendingSave else { return }
+        let now = monotonicTime()
+        var next = engine
+        var nextTracker = tracker
+        let result = nextTracker.finish(elapsed: engine.elapsed(at: now), at: wallTime(), completed: true)
+        next.reset()
+        commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
+    }
 
     private func endEarly(skip: Bool) {
         guard !hasPendingSave else { return }
@@ -143,9 +158,16 @@ final class TimerController {
 
         var next = engine
         var nextTracker = tracker
-        let result = nextTracker.finish(remaining: engine.remaining(at: now), at: wallTime(), completed: false)
+        let result = nextTracker.finish(elapsed: engine.elapsed(at: now), at: wallTime(), completed: false)
         if skip { next.skip() } else { next.reset() }
         commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
+    }
+
+    func selectMode(_ mode: TimerMode) {
+        guard !hasPendingSave else { return }
+        var next = engine
+        guard next.selectMode(mode) else { return }
+        commit(next, tracker: tracker, session: nil, segment: nil, at: monotonicTime())
     }
 
     func selectPhase(_ phase: TimerPhase) {
@@ -173,7 +195,7 @@ final class TimerController {
         var next = engine
         guard next.advanceIfFinished(at: now) else { return false }
         var nextTracker = tracker
-        let result = nextTracker.finish(remaining: 0, at: wallTime(), completed: true)
+        let result = nextTracker.finish(elapsed: engine.elapsed(at: now), at: wallTime(), completed: true)
         commit(next, tracker: nextTracker, session: result.session, segment: result.segment, at: now)
         onIntervalFinished?(completedPhase)
         return true
@@ -351,7 +373,7 @@ final class TimerController {
             // Freeze an unsaved transition immediately. Retry the same IDs rather
             // than losing a completed interval or repeatedly writing on ticks.
             if next.state == .running {
-                _ = nextTracker.pause(remaining: next.remaining(at: now))
+                _ = nextTracker.pause(elapsed: next.elapsed(at: now))
                 next.pause(at: now)
                 state = StoredTimerState(
                     checkpoint: next.checkpoint(at: now), selectedProjectID: selectedProjectID,

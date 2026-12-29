@@ -24,7 +24,8 @@ struct MainTimerView: View {
             Spacer(minLength: 8)
 
             VStack(spacing: 11) {
-                phaseSelector
+                TimerModeSelector(timer: timer, language: language)
+                if presentation.mode == .pomodoro { phaseSelector }
 
                 TimerReadout(timer: timer, language: language, fontSize: 108, showsCaption: true)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -37,11 +38,19 @@ struct MainTimerView: View {
 
             Spacer(minLength: 10)
 
-            HStack(spacing: 15) {
-                TimerProgress(timer: timer, language: language)
-
-                TimerCycleIndicator(presentation: presentation, language: language)
-                    .fixedSize()
+            Group {
+                if presentation.mode == .flow {
+                    Label(language.text("flow.noLimit"), systemImage: "infinity")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    HStack(spacing: 15) {
+                        TimerProgress(timer: timer, language: language)
+                        TimerCycleIndicator(presentation: presentation, language: language)
+                            .fixedSize()
+                    }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 17)

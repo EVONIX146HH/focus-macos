@@ -13,15 +13,18 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(spacing: 9) {
+            TimerModeSelector(timer: timer, language: language)
             header
 
             TimerReadout(timer: timer, language: language, fontSize: 62)
-            TimerProgress(timer: timer, language: language)
+            if presentation.mode == .pomodoro { TimerProgress(timer: timer, language: language) }
 
             ProjectPicker(timer: timer, language: language)
             TimerControls(timer: timer, language: language)
                 .disabled(timer.hasPendingSave)
-            TimerCycleIndicator(presentation: presentation, language: language)
+            if presentation.mode == .pomodoro {
+                TimerCycleIndicator(presentation: presentation, language: language)
+            }
 
             StorageWarning(timer: timer, language: language)
             Divider()
@@ -58,12 +61,14 @@ struct MenuBarView: View {
 
     private var header: some View {
         HStack {
-            Text(language.phase(presentation.phase))
+            Text(presentation.mode == .flow ? language.text("flow.elapsed") : language.phase(presentation.phase))
                 .font(.headline)
             Spacer()
             Text(presentation.state == .paused
                  ? language.text("phase.paused")
-                 : language.text("timer.duration", presentation.durationSeconds / 60))
+                 : presentation.mode == .flow
+                     ? language.text("flow.noLimit.short")
+                     : language.text("timer.duration", presentation.durationSeconds / 60))
                 .font(.caption)
                 .foregroundStyle(palette.ink.opacity(0.8))
         }

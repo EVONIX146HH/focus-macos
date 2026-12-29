@@ -3,6 +3,105 @@ import SQLite3
 import XCTest
 
 final class FocusStorageTests: XCTestCase {
+    func testFlowSessionRecordsElapsedTimeAndPreservesModeInHistory() async throws {
+        try await MainActor.run {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("luma-flow-\(UUID()).sqlite3")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let store = try SQLiteStore(path: url.path)
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now },
+                                            date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Flow project", color: .teal))
+            let project = try XCTUnwrap(timer.selectedProjectID)
+            var notifications: [TimerPhase] = []
+            timer.observeIntervalCompletion { notifications.append($0) }
+            timer.selectMode(.flow)
+            timer.toggle()
+            XCTAssertFalse(timer.canSelectProject)
+            let presentation = timer.presentation
+            now = 1900
+            timer.refresh()
+            XCTAssertEqual(timer.snapshot.timeText, "31:40")
+            XCTAssertEqual(timer.presentation, presentation)
+            XCTAssertEqual(try store.loadTimerState()?.checkpoint.flowElapsedDuration, 0)
+            XCTAssertEqual(timer.analyticsRevision, 0)
+            timer.toggle()
+            XCTAssertEqual(timer.snapshot.state, .paused)
+            XCTAssertEqual(try store.loadTimerState()?.checkpoint.flowElapsedDuration, 1900)
+            XCTAssertEqual(timer.analyticsRevision, 1)
+            XCTAssertTrue(try store.history().isEmpty)
+            timer.selectMode(.pomodoro)
+            XCTAssertEqual(timer.snapshot.mode, .flow)
+            now = 5000
+            timer.toggle()
+            now = 5100
+            timer.skip() // The existing next-interval shortcut finishes Flow.
+            XCTAssertEqual(timer.snapshot.mode, .flow)
+            XCTAssertEqual(timer.snapshot.state, .ready)
+            XCTAssertEqual(timer.snapshot.timeText, "00:00")
+            XCTAssertEqual(timer.snapshot.completedFocusSessions, 0)
+            XCTAssertTrue(notifications.isEmpty)
+            XCTAssertTrue(timer.canSelectProject)
+
+            let saved = try XCTUnwrap(store.history().first)
+            XCTAssertTrue(saved.session.isFlow)
+            XCTAssertNil(saved.session.plannedDuration)
+            XCTAssertEqual(saved.session.projectID, project)
+            XCTAssertEqual(saved.session.status, .completed)
+            XCTAssertEqual(saved.session.actualDuration, 2000)
+            XCTAssertEqual(try store.segments(for: saved.id).map(\.actualDuration), [1900, 100])
+            let analytics = try store.analyticsSegments(in: DateInterval(start: start, duration: 6000))
+            XCTAssertEqual(analytics.reduce(0) { $0 + $1.actualDuration }, 2000)
+            XCTAssertEqual(timer.analyticsRevision, 2)
+            XCTAssertEqual(timer.historyRevision, 1)
+            timer.finishFlow()
+            XCTAssertEqual(try store.history().count, 1)
+
+            let reopened = try SQLiteStore(path: url.path)
+            let restored = try TimerController(store: reopened, defaults: nil, now: { now },
+                                               date: { start.addingTimeInterval(now) })
+            XCTAssertEqual(restored.snapshot.mode, .flow)
+            XCTAssertEqual(try reopened.history().first, saved)
+            try restored.editHistorySession(saved.id, input: HistorySessionInput(
+                projectID: nil, startedAt: start, duration: 1800
+            ))
+            XCTAssertTrue(try XCTUnwrap(reopened.history().first).session.isFlow)
+            XCTAssertNil(try reopened.history().first?.session.plannedDuration)
+        }
+    }
+
+    func testInterruptedFlowRecoversOnlyConfirmedTimeAndResumesFromPause() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let start = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { now },
+                                            date: { start.addingTimeInterval(now) })
+            timer.selectMode(.flow)
+            timer.toggle()
+            now = 80
+            timer.pauseForSystemSleep()
+            XCTAssertEqual(timer.snapshot.timeText, "01:20")
+            now = 500
+            timer.toggle()
+            now = 1000
+            let restored = try TimerController(store: store, defaults: nil, now: { now },
+                                               date: { start.addingTimeInterval(now) })
+            XCTAssertEqual(restored.snapshot.mode, .flow)
+            XCTAssertEqual(restored.snapshot.state, .paused)
+            XCTAssertEqual(restored.snapshot.timeText, "01:20")
+            XCTAssertEqual(try store.loadTimerState()?.activeSession?.actualDuration, 80)
+            restored.toggle()
+            now = 1020
+            restored.finishFlow()
+            let record = try XCTUnwrap(store.history().first)
+            XCTAssertTrue(record.session.isFlow)
+            XCTAssertEqual(record.session.actualDuration, 100)
+            XCTAssertEqual(try store.segments(for: record.id).map(\.actualDuration), [80, 20])
+        }
+    }
+
     func testCompletedFocusSessionIsSavedExactlyOnce() async throws {
         try await MainActor.run {
             let store = try SQLiteStore()
@@ -326,7 +425,7 @@ final class FocusStorageTests: XCTestCase {
             timer.skip()
             let record = try XCTUnwrap(store.history().first)
             XCTAssertEqual(record.session.actualDuration, 10, accuracy: 0.001)
-            XCTAssertEqual(record.session.plannedDuration, 1400, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(record.session.plannedDuration), 1400, accuracy: 0.001)
             XCTAssertEqual(record.projectName, "New project")
         }
     }

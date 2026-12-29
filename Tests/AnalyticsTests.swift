@@ -175,7 +175,7 @@ final class AnalyticsTests: XCTestCase {
         // the production migration path.
         var raw: OpaquePointer?
         XCTAssertEqual(sqlite3_open(url.path, &raw), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(raw, "DROP INDEX segments_ended_at; PRAGMA user_version=1", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "ALTER TABLE sessions DROP COLUMN mode; DROP INDEX segments_ended_at; PRAGMA user_version=1", nil, nil, nil), SQLITE_OK)
         sqlite3_close(raw)
 
         let migrated = try SQLiteStore(path: url.path)

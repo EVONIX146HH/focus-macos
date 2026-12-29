@@ -134,7 +134,7 @@
 "notification.test.body" = "Уведомления работают.";
 "settings.shortcut.toggle" = "Запуск / пауза";
 "settings.shortcut.reset" = "Сбросить таймер";
-"settings.shortcut.skip" = "Пропустить интервал";
+"settings.shortcut.skip" = "Пропустить интервал / завершить Flow";
 "settings.shortcut.openMenu" = "Открыть таймер в строке меню";
 "settings.shortcut.analytics" = "Открыть аналитику";
 "settings.shortcut.settings" = "Открыть настройки";
@@ -177,3 +177,12 @@
 "history.error.duration" = "Укажите корректную длительность больше нуля.";
 "history.error.future" = "Сессия должна завершиться до текущего времени.";
 "history.error.unavailable" = "Эта сессия больше недоступна для редактирования.";
+
+"mode.selector" = "Режим таймера";
+"mode.pomodoro" = "Pomodoro";
+"mode.flow" = "Flow";
+"flow.elapsed" = "Время фокуса";
+"flow.noLimit" = "Без ограничения по времени";
+"flow.noLimit.short" = "Без лимита";
+"flow.finish" = "Завершить сессию";
+"flow.menu.accessibility" = "Секундомер Luma Flow";

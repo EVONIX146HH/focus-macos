@@ -23,6 +23,26 @@ struct AuroraBackground: View {
     }
 }
 
+struct TimerModeSelector: View {
+    let timer: TimerController
+    let language: LanguageSettings
+
+    var body: some View {
+        Picker(language.text("mode.selector"), selection: Binding(
+            get: { timer.presentation.mode },
+            set: { timer.selectMode($0) }
+        )) {
+            ForEach(TimerMode.allCases, id: \.self) { mode in
+                Text(language.text(mode.localizationKey)).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 228)
+        .disabled(timer.presentation.state != .ready || timer.hasPendingSave)
+    }
+}
+
 struct TimerReadout: View {
     let timer: TimerController
     let language: LanguageSettings
@@ -36,12 +56,14 @@ struct TimerReadout: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.65)
                 .lineLimit(1)
-                .accessibilityLabel(language.text("timer.remaining"))
+                .accessibilityLabel(language.text(timer.presentation.mode == .flow ? "flow.elapsed" : "timer.remaining"))
                 .accessibilityValue(timeText)
             if showsCaption {
                 Text(timer.presentation.state == .paused
                      ? language.text("phase.paused")
-                     : language.text("timer.duration", timer.presentation.durationSeconds / 60))
+                     : timer.presentation.mode == .flow
+                         ? language.text("flow.elapsed")
+                         : language.text("timer.duration", timer.presentation.durationSeconds / 60))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -80,6 +102,8 @@ struct TimerControls: View {
     @Environment(\.colorScheme) private var colorScheme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
 
+    private var isFlow: Bool { timer.presentation.mode == .flow }
+
     private var toggleLabel: String {
         switch timer.presentation.state {
         case .ready: language.text("timer.start")
@@ -91,17 +115,19 @@ struct TimerControls: View {
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
-                Button(action: timer.reset) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(palette.ink)
-                        .frame(width: 46, height: 37)
-                        .contentShape(Capsule())
+                if !isFlow {
+                    Button(action: timer.reset) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(palette.ink)
+                            .frame(width: 46, height: 37)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(palette.ink.opacity(0.08)).interactive(), in: .capsule)
+                    .accessibilityLabel(language.text("timer.reset"))
+                    .help(language.text("timer.reset"))
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(palette.ink.opacity(0.08)).interactive(), in: .capsule)
-                .accessibilityLabel(language.text("timer.reset"))
-                .help(language.text("timer.reset"))
 
                 Button(action: timer.toggle) {
                     Image(systemName: timer.presentation.state == .running ? "pause.fill" : "play.fill")
@@ -115,7 +141,7 @@ struct TimerControls: View {
                 .help(toggleLabel)
 
                 Button(action: timer.skip) {
-                    Image(systemName: "forward.end.fill")
+                    Image(systemName: isFlow ? "stop.fill" : "forward.end.fill")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(palette.ink)
                         .frame(width: 46, height: 37)
@@ -123,8 +149,10 @@ struct TimerControls: View {
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.tint(palette.ink.opacity(0.08)).interactive(), in: .capsule)
-                .accessibilityLabel(language.text("timer.skip"))
-                .help(language.text("timer.skip"))
+                .accessibilityLabel(language.text(isFlow ? "flow.finish" : "timer.skip"))
+                .help(language.text(isFlow ? "flow.finish" : "timer.skip"))
+                .disabled(isFlow && timer.presentation.state == .ready)
+                .opacity(isFlow && timer.presentation.state == .ready ? 0.4 : 1)
             }
             .controlSize(.large)
         }

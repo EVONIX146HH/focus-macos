@@ -12,23 +12,23 @@ struct FocusSessionTracker {
         activeSegment = nil
     }
 
-    mutating func begin(projectID: UUID?, remaining: TimeInterval, at now: Date) {
+    mutating func begin(projectID: UUID?, elapsed: TimeInterval, plannedDuration: TimeInterval?, mode: TimerMode, at now: Date) {
         if session == nil {
             session = FocusSession(
                 id: UUID(), projectID: projectID, startedAt: now,
-                plannedDuration: remaining, actualDuration: 0,
-                endedAt: nil, status: .active
+                plannedDuration: plannedDuration, actualDuration: 0,
+                endedAt: nil, status: .active, mode: mode == .flow ? .flow : nil
             )
         }
         activeSegment = ActiveFocusSegment(
-            id: UUID(), startedAt: now, remainingAtStart: remaining
+            id: UUID(), startedAt: now, elapsedAtStart: elapsed
         )
     }
 
-    mutating func pause(remaining: TimeInterval) -> FocusSegment? {
+    mutating func pause(elapsed: TimeInterval) -> FocusSegment? {
         guard let activeSegment, var session else { return nil }
         self.activeSegment = nil
-        let actual = min(activeSegment.remainingAtStart, max(0, activeSegment.remainingAtStart - remaining))
+        let actual = max(0, elapsed - activeSegment.elapsedAtStart)
         guard actual > 0 else { return nil }
 
         session.actualDuration += actual
@@ -42,9 +42,9 @@ struct FocusSessionTracker {
     }
 
     mutating func finish(
-        remaining: TimeInterval, at now: Date, completed: Bool
+        elapsed: TimeInterval, at now: Date, completed: Bool
     ) -> (session: FocusSession?, segment: FocusSegment?) {
-        let segment = pause(remaining: remaining)
+        let segment = pause(elapsed: elapsed)
         guard var session else { return (nil, segment) }
         session.status = completed ? .completed : .endedEarly
         let lastActiveEnd = segment?.endedAt ?? session.startedAt

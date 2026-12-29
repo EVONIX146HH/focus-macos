@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            arguments.indices.contains(index + 1), let phase = TimerPhase(rawValue: arguments[index + 1]) {
             timerController.selectPhase(phase)
         }
+        if isBenchmark, arguments.contains("--benchmark-flow") { timerController.selectMode(.flow) }
         if benchmarkRunning { timerController.toggle() }
         if benchmarkPopover {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in

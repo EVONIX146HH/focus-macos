@@ -116,9 +116,15 @@ struct HistoryView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(language.duration(record.session.actualDuration))
                     .font(.body.weight(.semibold).monospacedDigit())
-                Text(language.text(record.session.status == .completed ? "history.completed" : "history.endedEarly"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    if record.session.isFlow {
+                        Text(language.text("mode.flow"))
+                        Text("·")
+                    }
+                    Text(language.text(record.session.status == .completed ? "history.completed" : "history.endedEarly"))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 Button {

@@ -57,13 +57,19 @@ final class SQLiteStore {
 
     private func migrate() throws {
         let version = try query("PRAGMA user_version") { sqlite3_column_int($0, 0) }.first ?? 0
-        guard (0...2).contains(version) else {
+        guard (0...3).contains(version) else {
             throw SQLiteStoreError(message: "Unsupported database schema version \(version)")
         }
-        if version == 1 {
+        if version == 1 || version == 2 {
             try transaction {
-                try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
-                try execute("PRAGMA user_version = 2")
+                if version == 1 {
+                    try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
+                }
+                try execute("""
+                    ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'pomodoro'
+                    CHECK(mode IN ('pomodoro', 'flow'))
+                    """)
+                try execute("PRAGMA user_version = 3")
             }
             return
         }
@@ -87,7 +93,8 @@ final class SQLiteStore {
                     ended_at REAL,
                     planned_duration REAL NOT NULL CHECK(planned_duration > 0),
                     actual_duration REAL NOT NULL CHECK(actual_duration >= 0),
-                    status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'endedEarly'))
+                    status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'endedEarly')),
+                    mode TEXT NOT NULL DEFAULT 'pomodoro' CHECK(mode IN ('pomodoro', 'flow'))
                 )
                 """)
             try execute("""
@@ -109,7 +116,7 @@ final class SQLiteStore {
             try execute("CREATE INDEX sessions_project ON sessions(project_id, started_at)")
             try execute("CREATE INDEX segments_session ON session_segments(session_id, started_at)")
             try execute("CREATE INDEX segments_ended_at ON session_segments(ended_at, started_at)")
-            try execute("PRAGMA user_version = 2")
+            try execute("PRAGMA user_version = 3")
         }
     }
 
@@ -163,16 +170,19 @@ final class SQLiteStore {
     ) throws {
         try transaction {
             if let session {
+                // The original schema requires a positive planned_duration. Flow
+                // has no plan; its mode marks the legacy column as inapplicable.
+                let planned: SQLValue = session.isFlow ? .real(1) : session.plannedDuration.map(SQLValue.real) ?? .null
                 try execute("""
-                    INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO sessions(id, project_id, started_at, ended_at, planned_duration, actual_duration, status, mode)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         ended_at = excluded.ended_at, actual_duration = excluded.actual_duration,
                         status = excluded.status
                     """, [
                         .uuid(session.id), .uuid(session.projectID), .date(session.startedAt),
-                        .date(session.endedAt), .real(session.plannedDuration),
-                        .real(session.actualDuration), .text(session.status.rawValue)
+                        .date(session.endedAt), planned,
+                        .real(session.actualDuration), .text(session.status.rawValue), .text((session.mode ?? .pomodoro).rawValue)
                     ])
             }
             if let segment {
@@ -199,25 +209,26 @@ final class SQLiteStore {
     func history(limit: Int = 100) throws -> [HistoryEntry] {
         try query("""
             SELECT s.id, s.project_id, s.started_at, s.ended_at, s.planned_duration,
-                   s.actual_duration, s.status, p.name, p.color
+                   s.actual_duration, s.status, p.name, p.color, s.mode
             FROM sessions AS s
             LEFT JOIN projects AS p ON p.id = s.project_id
             WHERE s.status != 'active' AND s.actual_duration > 0
             ORDER BY s.started_at DESC, s.id DESC
             LIMIT ?
             """, [.real(Double(max(1, limit)))]) { row in
-            guard let status = FocusSessionStatus(rawValue: try text(row, 6)) else {
-                throw SQLiteStoreError(message: "Invalid session status")
+            guard let status = FocusSessionStatus(rawValue: try text(row, 6)),
+                  let mode = TimerMode(rawValue: try text(row, 9)) else {
+                throw SQLiteStoreError(message: "Invalid session status or mode")
             }
             return HistoryEntry(
                 session: FocusSession(
                     id: try uuid(row, 0),
                     projectID: try optionalUUID(row, 1),
                     startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 2)),
-                    plannedDuration: sqlite3_column_double(row, 4),
+                    plannedDuration: mode == .flow ? nil : sqlite3_column_double(row, 4),
                     actualDuration: sqlite3_column_double(row, 5),
                     endedAt: date(row, 3),
-                    status: status
+                    status: status, mode: mode == .flow ? .flow : nil
                 ),
                 projectName: optionalText(row, 7),
                 projectColor: optionalText(row, 8).flatMap(ProjectColor.init(rawValue:))

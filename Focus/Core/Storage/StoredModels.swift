@@ -24,10 +24,14 @@ struct FocusSession: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let projectID: UUID?
     let startedAt: Date
-    let plannedDuration: TimeInterval
+    let plannedDuration: TimeInterval?
     var actualDuration: TimeInterval
     var endedAt: Date?
     var status: FocusSessionStatus
+    // Missing in older checkpoints and ordinary Pomodoro records.
+    var mode: TimerMode? = nil
+
+    var isFlow: Bool { mode == .flow }
 }
 
 /// The currently running portion of a session. Its start is checkpointed;
@@ -35,7 +39,24 @@ struct FocusSession: Identifiable, Codable, Equatable, Sendable {
 struct ActiveFocusSegment: Codable, Equatable, Sendable {
     let id: UUID
     let startedAt: Date
-    let remainingAtStart: TimeInterval
+    let elapsedAtStart: TimeInterval
+
+    init(id: UUID, startedAt: Date, elapsedAtStart: TimeInterval) {
+        self.id = id
+        self.startedAt = startedAt
+        self.elapsedAtStart = elapsedAtStart
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, startedAt, elapsedAtStart }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        startedAt = try values.decode(Date.self, forKey: .startedAt)
+        // Pre-Flow checkpoints stored remainingAtStart. Interrupted open segments
+        // are always discarded on recovery, so only their identity needs decoding.
+        elapsedAtStart = try values.decodeIfPresent(TimeInterval.self, forKey: .elapsedAtStart) ?? 0
+    }
 }
 
 struct FocusSegment: Identifiable, Equatable, Sendable {

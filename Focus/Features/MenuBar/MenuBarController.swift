@@ -13,6 +13,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private var pillSize: NSSize
     private var popover: NSPopover?
     private var lastTimeText: String?
+    private var lastMode: TimerMode?
     private var lastPhase: TimerPhase?
     private var lastState: TimerRunState?
     private var pillBackdrop: NSImage?
@@ -38,12 +39,12 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             button.imageScaling = .scaleNone
             button.target = self
             button.action = #selector(togglePopover)
-            button.setAccessibilityLabel(language.text("menu.accessibility"))
+            button.setAccessibilityLabel(language.text(timer.snapshot.mode == .flow ? "flow.menu.accessibility" : "menu.accessibility"))
         }
 
         language.observeSelection { [weak self] in
             guard let self else { return }
-            self.statusItem.button?.setAccessibilityLabel(self.language.text("menu.accessibility"))
+            self.statusItem.button?.setAccessibilityLabel(self.language.text(self.timer.snapshot.mode == .flow ? "flow.menu.accessibility" : "menu.accessibility"))
         }
         timer.observeSnapshot { [weak self] snapshot in
             self?.updateStatusItem(snapshot)
@@ -52,7 +53,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private func updateStatusItem(_ snapshot: TimerSnapshot) {
         let timeText = snapshot.timeText
-        guard timeText != lastTimeText || snapshot.phase != lastPhase || snapshot.state != lastState,
+        guard timeText != lastTimeText || snapshot.mode != lastMode || snapshot.phase != lastPhase || snapshot.state != lastState,
               let button = statusItem.button else { return }
         if lastTimeText?.count != timeText.count {
             let width = ceil((timeText as NSString).size(withAttributes: [.font: font]).width) + 13
@@ -61,7 +62,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             pillBackdrop = nil
         }
         if snapshot.phase != lastPhase || snapshot.state != lastState { pillBackdrop = nil }
+        if snapshot.mode != lastMode {
+            button.setAccessibilityLabel(language.text(snapshot.mode == .flow ? "flow.menu.accessibility" : "menu.accessibility"))
+        }
         lastTimeText = timeText
+        lastMode = snapshot.mode
         lastPhase = snapshot.phase
         lastState = snapshot.state
 
@@ -131,7 +136,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
         popover = nil
         timer.refresh()
-        button.setAccessibilityLabel(language.text("menu.accessibility"))
+        button.setAccessibilityLabel(language.text(timer.snapshot.mode == .flow ? "flow.menu.accessibility" : "menu.accessibility"))
 
         let popover = NSPopover()
         popover.behavior = .transient
