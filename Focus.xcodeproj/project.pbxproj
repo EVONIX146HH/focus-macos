@@ -274,8 +274,8 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_FILE = Focus/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				MARKETING_VERSION = 0.7.5;
-				CURRENT_PROJECT_VERSION = 5;
+				MARKETING_VERSION = 0.8.0;
+				CURRENT_PROJECT_VERSION = 6;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
@@ -292,8 +292,8 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_FILE = Focus/App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				MARKETING_VERSION = 0.7.5;
-				CURRENT_PROJECT_VERSION = 5;
+				MARKETING_VERSION = 0.8.0;
+				CURRENT_PROJECT_VERSION = 6;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
@@ -332,8 +332,8 @@
                 INFOPLIST_FILE = Focus/WidgetExtension/Info.plist;
                 INFOPLIST_KEY_CFBundleDisplayName = Luma;
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-                MARKETING_VERSION = 0.7.5;
-                CURRENT_PROJECT_VERSION = 5;
+                MARKETING_VERSION = 0.8.0;
+                CURRENT_PROJECT_VERSION = 6;
                 PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus.widgets;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SKIP_INSTALL = YES;
@@ -348,8 +348,8 @@
                 INFOPLIST_FILE = Focus/WidgetExtension/Info.plist;
                 INFOPLIST_KEY_CFBundleDisplayName = Luma;
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@executable_path/../../../../Frameworks");
-                MARKETING_VERSION = 0.7.5;
-                CURRENT_PROJECT_VERSION = 5;
+                MARKETING_VERSION = 0.8.0;
+                CURRENT_PROJECT_VERSION = 6;
                 PRODUCT_BUNDLE_IDENTIFIER = io.github.ch3rusha.focus.widgets;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SKIP_INSTALL = YES;

@@ -101,7 +101,13 @@ struct AnalyticsView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
-        .onAppear { reload(force: true) }
+        .onAppear {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--benchmark-analytics") && arguments.contains("--benchmark-insights-view") {
+                section = .insights
+            }
+            reload(force: true)
+        }
         .onChange(of: selection) { _, _ in reload() }
         .onChange(of: filter) { _, _ in reload() }
         .onChange(of: timer.analyticsRevision) { _, _ in reload(force: true) }

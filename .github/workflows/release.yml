@@ -93,10 +93,13 @@ jobs:
 
           This build uses ad-hoc signing and has not been notarized by Apple. On first launch, macOS may require explicit approval for this particular app in Privacy & Security. See [Apple's app-opening guidance](https://support.apple.com/en-us/102445).
           NOTES
+          if [[ -f "docs/releases/$tag.md" ]]; then
+            cp "docs/releases/$tag.md" "$notes"
+          fi
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == true ]]; then
               gh release upload "$tag" "dist/$name.dmg" "dist/$name.zip" dist/SHA256SUMS.txt --clobber
-              gh release edit "$tag" --draft=false --latest
+              gh release edit "$tag" --draft=false --latest --notes-file "$notes"
             else
               echo "The release already exists; refusing to modify published assets."
               exit 0

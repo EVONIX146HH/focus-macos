@@ -41,6 +41,8 @@ final class WidgetPreviewController: NSObject, NSWindowDelegate {
         windowPresentation.show(window)
     }
 
+    var benchmarkContentView: NSView? { window?.contentViewController?.view }
+
     func windowWillClose(_ notification: Notification) {
         if let window = notification.object as? NSWindow { windowPresentation.closed(window) }
         window = nil

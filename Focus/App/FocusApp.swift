@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingWidgetRoutes: [WidgetRoute] = []
     private let windowPresentation = WindowPresentation()
     private var benchmarkDatabaseURL: URL?
+    private var benchmarkWidgetDirectory: URL?
     private var isBenchmark = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -55,15 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let benchmarkHistory = arguments.contains("--benchmark-history")
         let benchmarkTasks = arguments.contains("--benchmark-tasks")
         let benchmarkInsights = arguments.contains("--benchmark-insights")
-        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings || benchmarkHistory
+        let benchmarkWidgets = arguments.contains("--benchmark-widgets")
+        isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings || benchmarkHistory || benchmarkWidgets
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
         let preferences = PreferencesStore(defaults: defaults)
         if isBenchmark {
             if arguments.contains("--benchmark-goals") {
                 preferences.update {
-                    $0.dailyGoalMinutes = 90
-                    $0.weeklyGoalMinutes = 180
+                    $0.dailyGoalMinutes = benchmarkWidgets ? 180 : 90
+                    $0.weeklyGoalMinutes = 540
                 }
             }
             if let index = arguments.firstIndex(of: "--benchmark-language"), arguments.indices.contains(index + 1),
@@ -94,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .appendingPathComponent("focus-benchmark-\(UUID().uuidString).sqlite3")
                 benchmarkDatabaseURL = url
                 store = try SQLiteStore(path: url.path)
-                if benchmarkAnalytics || benchmarkHistory || benchmarkTasks {
+                if benchmarkAnalytics || benchmarkHistory || benchmarkTasks || benchmarkWidgets {
                     try seedAnalyticsBenchmark(store, includingTasks: benchmarkTasks, includingInsights: benchmarkInsights)
                 }
             } else {
@@ -155,13 +157,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         hotKeys.configure(preferences.value.shortcuts)
-        if !isBenchmark {
-            let bridge = WidgetBridge(timer: timerController, preferences: preferences, language: language)
+        if !isBenchmark || benchmarkWidgets {
+            let bridge: WidgetBridge
+            if benchmarkWidgets {
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("luma-widget-benchmark-\(UUID())", isDirectory: true)
+                benchmarkWidgetDirectory = directory
+                bridge = WidgetBridge(timer: timerController, preferences: preferences, language: language,
+                                      snapshotURL: directory.appendingPathComponent("snapshot.json"),
+                                      schedulesDayRefresh: false, reloadTimeline: { _ in })
+            } else {
+                bridge = WidgetBridge(timer: timerController, preferences: preferences, language: language)
+                NotificationCenter.default.addObserver(self, selector: #selector(widgetClockChanged(_:)),
+                                                       name: .NSSystemTimeZoneDidChange, object: nil)
+            }
             widgetBridge = bridge
             widgetPreviewController = WidgetPreviewController(bridge: bridge, language: language, preferences: preferences,
                 windowPresentation: windowPresentation, openRoute: { [weak self] in self?.handleWidgetRoute($0) })
-            NotificationCenter.default.addObserver(self, selector: #selector(widgetClockChanged(_:)),
-                                                   name: .NSSystemTimeZoneDidChange, object: nil)
             for route in pendingWidgetRoutes { handleWidgetRoute(route) }
             pendingWidgetRoutes.removeAll()
         }
@@ -198,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showHistory() }
         } else if benchmarkSettings || arguments.contains("--show-settings") {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
-        } else if arguments.contains("--show-widgets") {
+        } else if benchmarkWidgets || arguments.contains("--show-widgets") {
             DispatchQueue.main.async { [weak self] in self?.widgetPreviewController?.show() }
         } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
@@ -248,8 +259,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let url = URL(fileURLWithPath: arguments[index + 1])
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, let view = self.workspaceWindowController?.benchmarkContentView
+                    ?? self.widgetPreviewController?.benchmarkContentView
                     ?? self.mainWindowController?.benchmarkContentView
                     ?? self.menuBarController?.benchmarkContentView else { return }
+                if let sizeIndex = arguments.firstIndex(of: "--benchmark-render-size"),
+                   arguments.indices.contains(sizeIndex + 1) {
+                    let size = arguments[sizeIndex + 1].split(separator: "x").compactMap { Double($0) }
+                    if size.count == 2, size[0].isFinite, size[1].isFinite,
+                       (430...2400).contains(size[0]), (390...1600).contains(size[1]) {
+                        view.window?.setContentSize(NSSize(width: size[0], height: size[1]))
+                    }
+                }
                 let temporaryWindow: NSWindow?
                 if view.window == nil {
                     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -391,6 +411,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.removeObserver(self)
         if let benchmarkDatabaseURL {
             try? FileManager.default.removeItem(at: benchmarkDatabaseURL)
+        }
+        if let benchmarkWidgetDirectory {
+            try? FileManager.default.removeItem(at: benchmarkWidgetDirectory)
         }
     }
 
