@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-private struct CrystalSurface: ViewModifier {
+struct CrystalSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumaTheme) private var theme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
@@ -27,13 +27,29 @@ struct AnalyticsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumaTheme) private var theme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+    private enum Section: String, CaseIterable, Hashable {
+        case overview, insights
+        var localizationKey: String { "analytics.section." + rawValue }
+    }
+
+    private struct DailyTotalsCache {
+        let filter: AnalyticsFilter
+        let revision: Int
+        let totals: [Date: TimeInterval]
+    }
+
+    @State private var section: Section = .overview
     @State private var hoveredBucket: Int?
     @State private var selection = AnalyticsSelection(anchor: Date())
     @State private var filter: AnalyticsFilter = .all
     @State private var cachedSegments: [AnalyticsSegment] = []
     @State private var loadedInterval: DateInterval?
     @State private var report: AnalyticsReport?
+    @State private var comparison: AnalyticsComparison?
+    @State private var insights: AnalyticsInsights?
+    @State private var dailyTotalsCache: DailyTotalsCache?
     @State private var loadFailed = false
+    @State private var insightsLoadFailed = false
     @State private var calendar = Calendar.current
 
     private var period: AnalyticsPeriod { selection.period }
@@ -69,24 +85,21 @@ struct AnalyticsView: View {
                         } actions: {
                             Button(language.text("storage.retry")) { reload(force: true) }
                         }
+                    } else if section == .insights {
+                        if insightsLoadFailed {
+                            ContentUnavailableView {
+                                Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
+                            } actions: {
+                                Button(language.text("storage.retry")) { reloadInsights() }
+                            }
+                        } else if let insights {
+                            AnalyticsInsightsView(insights: insights, language: language, calendar: calendar,
+                                                  showsGoals: filter == .all)
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+                        }
                     } else if let report {
-                        metricCards(report)
-                        if filter == .all, let goal = goalDuration(for: report.period) {
-                            goalCard(duration: report.totalDuration, goal: goal, period: report.period)
-                        }
-                        HStack(alignment: .top, spacing: 12) {
-                            chart(report)
-                                .frame(maxWidth: .infinity)
-                            projectBreakdown(report)
-                                .frame(width: 218)
-                        }
-                        ActivityHeatmapView(
-                            heatmap: report.heatmap, language: language, calendar: calendar,
-                            selectedDay: period == .day ? anchor : nil
-                        ) { date in
-                            selection.selectDay(date)
-                        }
-                        .modifier(CrystalSurface())
+                        overview(report)
                     } else {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 180)
@@ -108,6 +121,30 @@ struct AnalyticsView: View {
         .onChange(of: selection) { _, _ in reload() }
         .onChange(of: filter) { _, _ in reload() }
         .onChange(of: timer.analyticsRevision) { _, _ in reload(force: true) }
+        .onChange(of: section) { _, next in
+            if next == .insights { reloadInsights() }
+        }
+        .onChange(of: preferences.value.dailyGoalMinutes) { _, _ in
+            if section == .insights { reloadInsights() }
+        }
+    }
+
+    private func overview(_ report: AnalyticsReport) -> some View {
+        VStack(alignment: .leading, spacing: 15) {
+            metricCards(report)
+            if filter == .all, let goal = goalDuration(for: report.period) {
+                goalCard(duration: report.totalDuration, goal: goal, period: report.period)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                chart(report).frame(maxWidth: .infinity)
+                projectBreakdown(report).frame(width: 218)
+            }
+            ActivityHeatmapView(heatmap: report.heatmap, language: language, calendar: calendar,
+                                selectedDay: period == .day ? anchor : nil) { date in
+                selection.selectDay(date)
+            }
+            .modifier(CrystalSurface())
+        }
     }
 
     private var sidebar: some View {
@@ -202,6 +239,8 @@ struct AnalyticsView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 Button {
                     navigate(1)
@@ -212,7 +251,15 @@ struct AnalyticsView: View {
                 .help(language.text("analytics.next"))
                 .accessibilityLabel(language.text("analytics.next"))
 
-                Spacer()
+                Spacer(minLength: 4)
+                Picker(language.text("analytics.section"), selection: $section) {
+                    ForEach(Section.allCases, id: \.self) { item in
+                        Text(language.text(item.localizationKey)).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 166)
                 Button(language.text("analytics.current")) { selection.anchor = Date() }
                     .buttonStyle(.bordered)
             }
@@ -272,17 +319,20 @@ struct AnalyticsView: View {
 
     private func metricCards(_ report: AnalyticsReport) -> some View {
         HStack(spacing: 10) {
-            metric(language.text("analytics.total"), language.duration(report.totalDuration), icon: "hourglass")
-            metric(language.text("analytics.sessions"), String(report.sessionCount), icon: "checkmark.circle")
+            metric(language.text("analytics.total"), language.duration(report.totalDuration), icon: "hourglass",
+                   current: report.totalDuration, previous: comparison?.totalDuration)
+            metric(language.text("analytics.sessions"), String(report.sessionCount), icon: "checkmark.circle",
+                   current: Double(report.sessionCount), previous: comparison.map { Double($0.sessionCount) })
             metric(
                 language.text(period == .day ? "analytics.averageSession" : "analytics.averageDay"),
-                language.duration(report.averageDuration), icon: "chart.line.uptrend.xyaxis"
+                language.duration(report.averageDuration), icon: "chart.line.uptrend.xyaxis",
+                current: report.averageDuration, previous: comparison?.averageDuration
             )
         }
     }
 
-    private func metric(_ label: String, _ value: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func metric(_ label: String, _ value: String, icon: String, current: Double, previous: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Label(label, systemImage: icon)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -292,9 +342,30 @@ struct AnalyticsView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
+            if let previous { comparisonIndicator(current: current, previous: previous) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CrystalSurface())
+    }
+
+    private func comparisonIndicator(current: Double, previous: Double) -> some View {
+        Group {
+            if previous > 0 {
+                let percent = ((current - previous) / previous * 100).rounded()
+                HStack(spacing: 4) {
+                    Image(systemName: percent > 0 ? "arrow.up.right" : percent < 0 ? "arrow.down.right" : "minus")
+                    Text(language.text("analytics.comparison.change", abs(percent)))
+                }
+                .foregroundStyle(percent > 0 ? palette.rest : Color.secondary)
+            } else {
+                Text(language.text("analytics.comparison.noPrevious"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption2.weight(.medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .help(language.text("analytics.comparison.hint"))
     }
 
     private struct ChartPoint: Identifiable {
@@ -311,10 +382,10 @@ struct AnalyticsView: View {
                 return ChartPoint(bucket: index, projectID: project.id, duration: duration)
             }
         }
-        let maximum = max(60, report.buckets.map { $0.durations.values.reduce(0, +) }.max() ?? 0)
-        let axisMaximum = maximum <= 3600 ? ceil(maximum / 900) * 900 : ceil(maximum / 3600) * 3600
+        let peak = report.buckets.map { $0.durations.values.reduce(0, +) }.max() ?? 0
+        let scale = AnalyticsChartScale(peak: peak)
         let tickStride = max(1, Int(ceil(Double(report.buckets.count) / 7)))
-        let ticks = Swift.stride(from: 0, to: report.buckets.count, by: tickStride).map(Double.init)
+        let ticks = Swift.stride(from: 0, to: report.buckets.count, by: tickStride).map(String.init)
 
         return VStack(alignment: .leading, spacing: 12) {
             Text(language.text("analytics.focusTime"))
@@ -332,8 +403,8 @@ struct AnalyticsView: View {
             } else {
                 Chart(points) { point in
                     BarMark(
-                        x: .value("Time", Double(point.bucket)),
-                        y: .value("Focus", point.duration / 60)
+                        x: .value("Time", String(point.bucket)),
+                        y: .value("Focus", point.duration)
                     )
                     .foregroundStyle(by: .value("Project", point.projectID))
                     .cornerRadius(2)
@@ -343,12 +414,12 @@ struct AnalyticsView: View {
                     range: report.projects.map { $0.color?.swatch ?? Color.secondary }
                 )
                 .chartLegend(.hidden)
-                .chartXScale(domain: -0.5...max(0.5, Double(report.buckets.count) - 0.5))
-                .chartYScale(domain: 0...(axisMaximum / 60))
+                .chartXScale(domain: report.buckets.indices.map(String.init))
+                .chartYScale(domain: 0...scale.maximum)
                 .chartXAxis {
                     AxisMarks(values: ticks) { value in
                         AxisValueLabel {
-                            if let index = value.as(Double.self).map(Int.init), report.buckets.indices.contains(index) {
+                            if let index = value.as(String.self).flatMap(Int.init), report.buckets.indices.contains(index) {
                                 Text(bucketLabel(report.buckets[index].interval.start))
                                     .font(.caption2)
                             }
@@ -356,11 +427,11 @@ struct AnalyticsView: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisMarks(position: .leading, values: scale.ticks) { value in
                         AxisGridLine()
                         AxisValueLabel {
-                            if let minutes = value.as(Double.self) {
-                                Text(axisLabel(minutes)).font(.caption2)
+                            if let duration = value.as(Double.self) {
+                                Text(language.analyticsAxisDuration(duration)).font(.caption2)
                             }
                         }
                     }
@@ -375,17 +446,17 @@ struct AnalyticsView: View {
                                     switch phase {
                                     case .active(let location):
                                         guard plot.contains(location),
-                                              let value: Double = proxy.value(atX: location.x - plot.minX) else {
+                                              let value: String = proxy.value(atX: location.x - plot.minX),
+                                              let index = Int(value) else {
                                             hoveredBucket = nil
                                             return
                                         }
-                                        let index = Int(value.rounded())
                                         hoveredBucket = report.buckets.indices.contains(index) ? index : nil
                                     case .ended: hoveredBucket = nil
                                     }
                                 }
                             if let index = hoveredBucket, report.buckets.indices.contains(index),
-                               let position = proxy.position(forX: Double(index)) {
+                               let position = proxy.position(forX: String(index)) {
                                 let bucket = report.buckets[index]
                                 let duration = bucket.durations.values.reduce(0, +)
                                 VStack(spacing: 3) {
@@ -417,13 +488,6 @@ struct AnalyticsView: View {
         case .month: date.formatted(.dateTime.day().locale(locale))
         case .year: date.formatted(.dateTime.month(.abbreviated).locale(locale))
         }
-    }
-
-    private func axisLabel(_ minutes: Double) -> String {
-        if minutes >= 60 {
-            return language.text("analytics.axisHours", minutes / 60)
-        }
-        return language.text("analytics.axisMinutes", Int(minutes))
     }
 
     private struct BreakdownItem: Identifiable {
@@ -513,7 +577,10 @@ struct AnalyticsView: View {
 
     private func reload(force: Bool = false) {
         hoveredBucket = nil
-        let interval = AnalyticsService.sourceInterval(for: period, anchor: anchor, calendar: calendar)
+        let now = Date()
+        let source = AnalyticsService.sourceInterval(for: period, anchor: anchor, calendar: calendar)
+        let previous = AnalyticsService.comparisonInterval(for: period, anchor: anchor, calendar: calendar, now: now)
+        let interval = DateInterval(start: min(source.start, previous.start), end: max(source.end, previous.end))
         do {
             let coversInterval = loadedInterval.map { $0.start <= interval.start && $0.end >= interval.end } ?? false
             if force || !coversInterval {
@@ -522,13 +589,40 @@ struct AnalyticsView: View {
             }
             report = AnalyticsService.report(
                 segments: cachedSegments, period: period, anchor: anchor, filter: filter,
-                calendar: calendar, now: Date()
+                calendar: calendar, now: now
+            )
+            comparison = AnalyticsService.comparison(
+                segments: cachedSegments, period: period, anchor: anchor, filter: filter,
+                calendar: calendar, now: now
             )
             loadFailed = false
+            if section == .insights { reloadInsights(now: now) }
         } catch {
             report = nil
+            comparison = nil
+            insights = nil
             loadFailed = true
             loadedInterval = nil
+        }
+    }
+
+    private func reloadInsights(now: Date = Date()) {
+        guard report != nil else { return }
+        do {
+            if dailyTotalsCache?.filter != filter || dailyTotalsCache?.revision != timer.analyticsRevision {
+                dailyTotalsCache = DailyTotalsCache(filter: filter, revision: timer.analyticsRevision,
+                                                    totals: try timer.dailyFocusTotals(filter: filter, calendar: calendar))
+            }
+            insights = AnalyticsService.insights(
+                segments: cachedSegments, period: period, anchor: anchor, filter: filter,
+                dailyTotals: dailyTotalsCache?.totals ?? [:], dailyGoal: Double(preferences.value.dailyGoalMinutes * 60),
+                calendar: calendar, now: now
+            )
+            insightsLoadFailed = false
+        } catch {
+            insights = nil
+            dailyTotalsCache = nil
+            insightsLoadFailed = true
         }
     }
 }

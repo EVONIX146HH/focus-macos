@@ -387,7 +387,7 @@ final class SQLiteStore {
     func analyticsSegments(in interval: DateInterval) throws -> [AnalyticsSegment] {
         try query("""
             SELECT g.session_id, s.project_id, p.name, p.color,
-                   g.started_at, g.ended_at, g.actual_duration, s.task_id, t.name
+                   g.started_at, g.ended_at, g.actual_duration, s.task_id, t.name, s.mode, s.status
             FROM session_segments AS g
             JOIN sessions AS s ON s.id = g.session_id
             LEFT JOIN projects AS p ON p.id = s.project_id
@@ -395,15 +395,49 @@ final class SQLiteStore {
             WHERE g.ended_at > ? AND g.started_at < ?
             ORDER BY g.started_at, g.id
             """, [.date(interval.start), .date(interval.end)]) { row in
-            AnalyticsSegment(
+            guard let mode = TimerMode(rawValue: try text(row, 9)),
+                  let status = FocusSessionStatus(rawValue: try text(row, 10)) else {
+                throw SQLiteStoreError(message: "Invalid analytics session mode or status")
+            }
+            return AnalyticsSegment(
                 sessionID: try uuid(row, 0), projectID: try optionalUUID(row, 1),
                 projectName: optionalText(row, 2),
                 projectColor: optionalText(row, 3).flatMap(ProjectColor.init(rawValue:)),
                 startedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 4)),
                 endedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 5)),
                 actualDuration: sqlite3_column_double(row, 6),
-                taskID: try optionalUUID(row, 7), taskName: optionalText(row, 8)
+                taskID: try optionalUUID(row, 7), taskName: optionalText(row, 8), mode: mode, status: status
             )
+        }
+    }
+
+    func dailyFocusTotals(filter: AnalyticsFilter, calendar: Calendar) throws -> [Date: TimeInterval] {
+        let condition: String
+        let values: [SQLValue]
+        switch filter {
+        case .all: (condition, values) = ("1", [])
+        case .unassigned: (condition, values) = ("s.project_id IS NULL", [])
+        case let .project(id): (condition, values) = ("s.project_id = ?", [.uuid(id)])
+        case let .task(id): (condition, values) = ("s.task_id = ?", [.uuid(id)])
+        }
+        var totals: [Date: TimeInterval] = [:]
+        let statement = try prepare("""
+            SELECT g.started_at, g.ended_at, g.actual_duration
+            FROM session_segments AS g JOIN sessions AS s ON s.id = g.session_id
+            WHERE \(condition)
+            """, values)
+        defer { sqlite3_finalize(statement) }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                AnalyticsService.addDailyActivity(
+                    startedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 0)),
+                    endedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
+                    duration: sqlite3_column_double(statement, 2), calendar: calendar, totals: &totals
+                )
+            case SQLITE_DONE: return totals
+            default: throw failure()
+            }
         }
     }
 

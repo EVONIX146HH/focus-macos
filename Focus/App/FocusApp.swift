@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let benchmarkSettings = arguments.contains("--benchmark-settings")
         let benchmarkHistory = arguments.contains("--benchmark-history")
         let benchmarkTasks = arguments.contains("--benchmark-tasks")
+        let benchmarkInsights = arguments.contains("--benchmark-insights")
         isBenchmark = benchmarkIdle || benchmarkRunning || benchmarkPopover || benchmarkWindow || benchmarkAnalytics || benchmarkSettings || benchmarkHistory
         let defaults: UserDefaults? = isBenchmark ? nil : .standard
         let language = LanguageSettings(defaults: defaults)
@@ -91,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 benchmarkDatabaseURL = url
                 store = try SQLiteStore(path: url.path)
                 if benchmarkAnalytics || benchmarkHistory || benchmarkTasks {
-                    try seedAnalyticsBenchmark(store, includingTasks: benchmarkTasks)
+                    try seedAnalyticsBenchmark(store, includingTasks: benchmarkTasks, includingInsights: benchmarkInsights)
                 }
             } else {
                 store = try SQLiteStore.applicationStore()
@@ -368,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Only the isolated, explicitly requested analytics benchmark gets
     /// representative fixture rows. The user's on-disk database is untouched.
-    private func seedAnalyticsBenchmark(_ store: SQLiteStore, includingTasks: Bool) throws {
+    private func seedAnalyticsBenchmark(_ store: SQLiteStore, includingTasks: Bool, includingInsights: Bool) throws {
         let now = Date()
         let calendar = Calendar.current
         let projects = [
@@ -411,6 +412,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     endedAt: end, actualDuration: duration
                 )
                 try store.saveTimer(state, session: session, segment: segment)
+            }
+        }
+        if includingInsights {
+            for offset in 0..<14 {
+                guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+                for (index, hour) in [10, 14, 17].enumerated() {
+                    guard let start = calendar.date(byAdding: .hour, value: hour, to: day), start < now else { continue }
+                    let project = projects[(offset + index) % projects.count]
+                    let mode: TimerMode = index == 1 ? .flow : .pomodoro
+                    let duration: TimeInterval = offset % 4 == 3 ? 900 : (index == 1 ? 3300 : 1500)
+                    let end = start.addingTimeInterval(duration)
+                    guard end <= now else { continue }
+                    let task = tasksByProject[project.id].flatMap { $0.isEmpty ? nil : $0[index % $0.count] }
+                    let session = FocusSession(
+                        id: UUID(), projectID: project.id, startedAt: start,
+                        plannedDuration: mode == .flow ? nil : 1500, actualDuration: duration, endedAt: end,
+                        status: duration < 1500 ? .endedEarly : .completed,
+                        mode: mode == .flow ? .flow : nil, taskID: task?.id
+                    )
+                    let segment = FocusSegment(id: UUID(), sessionID: session.id, startedAt: start,
+                                               endedAt: end, actualDuration: duration)
+                    try store.saveTimer(state, session: session, segment: segment)
+                }
             }
         }
     }

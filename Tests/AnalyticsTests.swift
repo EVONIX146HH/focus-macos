@@ -24,6 +24,129 @@ final class AnalyticsTests: XCTestCase {
         )
     }
 
+    func testComparisonMatchesElapsedPeriodAndCountsDistinctConfirmedSessions() {
+        let now = date(2027, 1, 5, 10)
+        let projectID = UUID()
+        let sessionID = UUID()
+        let entries = [
+            segment(session: sessionID, project: projectID, start: date(2026, 12, 28, 9), duration: 1200),
+            segment(session: sessionID, project: projectID, start: date(2026, 12, 28, 15), duration: 1800),
+            segment(project: projectID, start: date(2026, 12, 29, 9, 50), duration: 1200),
+            segment(project: projectID, start: date(2026, 12, 29, 14), duration: 900),
+            segment(project: UUID(), start: date(2026, 12, 28, 8), duration: 3600)
+        ]
+        let previous = AnalyticsService.comparisonInterval(for: .week, anchor: now, calendar: calendar, now: now)
+        XCTAssertEqual(previous.start, date(2026, 12, 28))
+        XCTAssertEqual(previous.end, date(2026, 12, 29, 10))
+        let comparison = AnalyticsService.comparison(segments: entries, period: .week, anchor: now,
+                                                      filter: .project(projectID), calendar: calendar, now: now)
+        XCTAssertEqual(comparison.totalDuration, 3600)
+        XCTAssertEqual(comparison.sessionCount, 2)
+        XCTAssertEqual(comparison.averageDuration, 1800)
+        let historical = AnalyticsService.comparison(segments: entries, period: .week, anchor: now,
+                                                      filter: .project(projectID), calendar: calendar, now: date(2027, 1, 20))
+        XCTAssertEqual(historical.totalDuration, 5100)
+        XCTAssertEqual(historical.sessionCount, 3)
+        XCTAssertEqual(historical.averageDuration, 5100.0 / 7, accuracy: 0.001)
+    }
+
+    func testInsightsAggregateLocalHoursWeekdaysModesAndGoals() {
+        let now = date(2026, 12, 29, 12)
+        let projectID = UUID(), taskID = UUID(), flowSession = UUID()
+        var flowPart = segment(session: flowSession, project: projectID, start: date(2026, 12, 28, 9, 50), duration: 1200)
+        flowPart.mode = .flow
+        flowPart.taskID = taskID
+        var flowResume = segment(session: flowSession, project: projectID, start: date(2026, 12, 28, 11), duration: 1800)
+        flowResume.mode = .flow
+        flowResume.taskID = taskID
+        var ended = segment(project: projectID, start: date(2026, 12, 29, 8), duration: 900)
+        ended.status = .endedEarly
+        let midnight = segment(project: projectID, start: date(2026, 12, 28, 23, 50), duration: 1200)
+        var active = segment(project: projectID, start: date(2026, 12, 29, 11), duration: 600)
+        active.mode = .flow
+        active.status = .active
+        let segments = [flowPart, flowResume, ended, midnight, active]
+        var totals: [Date: TimeInterval] = [date(2026, 12, 27): 2100]
+        for day in 20...23 { totals[date(2026, 12, day)] = 100 }
+        for segment in segments {
+            AnalyticsService.addDailyActivity(startedAt: segment.startedAt, endedAt: segment.endedAt,
+                                              duration: segment.actualDuration, calendar: calendar, totals: &totals)
+        }
+        let insights = AnalyticsService.insights(segments: segments, period: .week, anchor: now, filter: .all,
+                                                  dailyTotals: totals, dailyGoal: 1800, calendar: calendar, now: now)
+        XCTAssertEqual(insights.sessionCount, 4)
+        XCTAssertEqual(insights.longestSessionDuration, 3000)
+        XCTAssertEqual(insights.averageSessionDuration, 1425)
+        XCTAssertEqual(insights.hours[9], 600)
+        XCTAssertEqual(insights.hours[10], 600)
+        XCTAssertEqual(insights.hours[11], 2400)
+        XCTAssertEqual(insights.hours[23], 600)
+        XCTAssertEqual(insights.hours[0], 600)
+        XCTAssertEqual(insights.hours[8], 900)
+        XCTAssertEqual(insights.weekdays[1], 3600) // Monday
+        XCTAssertEqual(insights.weekdays[2], 2100) // Tuesday
+        XCTAssertEqual(insights.modes.first { $0.mode == .flow }?.duration, 3600)
+        XCTAssertEqual(insights.modes.first { $0.mode == .flow }?.sessionCount, 2)
+        XCTAssertEqual(insights.modes.first { $0.mode == .pomodoro }?.duration, 2100)
+        XCTAssertEqual(insights.statuses.first { $0.status == .completed }?.sessionCount, 2)
+        XCTAssertEqual(insights.statuses.first { $0.status == .endedEarly }?.sessionCount, 1)
+        XCTAssertEqual(insights.statuses.first { $0.status == .active }?.sessionCount, 1)
+        XCTAssertEqual(insights.activeStreak, ActivityStreak(current: 3, best: 4))
+        XCTAssertEqual(insights.goals?.reachedDays, 2)
+        XCTAssertEqual(insights.goals?.elapsedDays, 2)
+        XCTAssertEqual(insights.goals?.completionRate, 1)
+        XCTAssertEqual(insights.goals?.streak, ActivityStreak(current: 3, best: 3))
+
+        let task = AnalyticsService.insights(segments: segments, period: .week, anchor: now, filter: .task(taskID),
+                                              dailyTotals: [date(2026, 12, 28): 3000], dailyGoal: 1800, calendar: calendar, now: now)
+        XCTAssertEqual(task.sessionCount, 1)
+        XCTAssertEqual(task.averageSessionDuration, 3000)
+        XCTAssertEqual(task.activeStreak.current, 1)
+        XCTAssertNil(task.goals)
+    }
+
+    func testStreakAllowsUnfinishedTodayAndResetsAfterMissedDay() {
+        let totals: [Date: TimeInterval] = [date(2026, 12, 27): 120, date(2026, 12, 28): 120]
+        let today = date(2026, 12, 29, 10)
+        XCTAssertEqual(AnalyticsService.streak(dailyTotals: totals, threshold: 60, calendar: calendar, now: today),
+                       ActivityStreak(current: 2, best: 2))
+        XCTAssertEqual(AnalyticsService.streak(dailyTotals: totals, threshold: 60, calendar: calendar, now: date(2026, 12, 30)),
+                       ActivityStreak(current: 0, best: 2))
+    }
+
+    func testConfirmedStatusAndAllTimeDailyTotalsRefreshWhenPausedFlowFinishes() async throws {
+        let calendar = calendar
+        let start = date(2026, 12, 28, 23, 59)
+        let firstDay = date(2026, 12, 28)
+        let secondDay = date(2026, 12, 29)
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            var now = 0.0
+            let timer = try TimerController(store: store, defaults: nil, now: { now }, date: { start.addingTimeInterval(now) })
+            XCTAssertTrue(timer.createProject(name: "Project", color: .purple))
+            let project = try XCTUnwrap(timer.selectedProjectID)
+            XCTAssertTrue(timer.createTask(projectID: project, name: "Task"))
+            let task = try XCTUnwrap(timer.selectedTaskID)
+            timer.selectMode(.flow)
+            timer.toggle()
+            now = 120
+            timer.toggle()
+            let interval = DateInterval(start: start, duration: 1000)
+            XCTAssertEqual(try store.analyticsSegments(in: interval).first?.status, .active)
+            XCTAssertEqual(try store.analyticsSegments(in: interval).first?.mode, .flow)
+            let totals = try store.dailyFocusTotals(filter: .task(task), calendar: calendar)
+            XCTAssertEqual(totals[firstDay], 60)
+            XCTAssertEqual(totals[secondDay], 60)
+            XCTAssertTrue(try store.dailyFocusTotals(filter: .unassigned, calendar: calendar).isEmpty)
+            XCTAssertEqual(try store.dailyFocusTotals(filter: .project(project), calendar: calendar), totals)
+            let revision = timer.analyticsRevision
+            timer.finishFlow()
+            XCTAssertEqual(timer.analyticsRevision, revision + 1)
+            XCTAssertEqual(try store.analyticsSegments(in: interval).first?.status, .completed)
+            XCTAssertEqual(try store.dailyFocusTotals(filter: .task(task), calendar: calendar), totals)
+        }
+    }
+
     func testCurrentWeekSelectionUsesTodayWhenSwitchingToDay() {
         let now = date(2026, 12, 26, 13)
         var selection = AnalyticsSelection(anchor: date(2026, 12, 21))
@@ -172,6 +295,21 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(springReport.totalDuration, 23 * 3600)
         XCTAssertEqual(fallReport.totalDuration, 25 * 3600)
         XCTAssertEqual(springReport.buckets.flatMap { $0.durations.values }.reduce(0, +), 23 * 3600)
+        var daily: [Date: TimeInterval] = [:]
+        AnalyticsService.addDailyActivity(startedAt: spring, endedAt: spring.addingTimeInterval(23 * 3600),
+                                          duration: 23 * 3600, calendar: calendar, totals: &daily)
+        AnalyticsService.addDailyActivity(startedAt: fall, endedAt: fall.addingTimeInterval(25 * 3600),
+                                          duration: 25 * 3600, calendar: calendar, totals: &daily)
+        XCTAssertEqual(daily[spring], 23 * 3600)
+        XCTAssertEqual(daily[fall], 25 * 3600)
+        let springInsights = AnalyticsService.insights(segments: [segment(start: spring, duration: 23 * 3600)],
+            period: .day, anchor: spring, filter: .all, dailyTotals: daily, dailyGoal: 3600, calendar: calendar, now: spring)
+        let fallInsights = AnalyticsService.insights(segments: [segment(start: fall, duration: 25 * 3600)],
+            period: .day, anchor: fall, filter: .all, dailyTotals: daily, dailyGoal: 3600, calendar: calendar, now: fall)
+        XCTAssertEqual(springInsights.hours[2], 0)
+        XCTAssertEqual(springInsights.hours.reduce(0, +), 23 * 3600)
+        XCTAssertEqual(fallInsights.hours[1], 7200)
+        XCTAssertEqual(fallInsights.hours.reduce(0, +), 25 * 3600)
     }
 
     func testSQLiteMigrationPreservesRowsAndQueryIncludesOnlyOverlaps() throws {

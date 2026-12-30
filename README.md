@@ -62,7 +62,7 @@ All screenshots show Luma 0.7.4 in Solar Dark with demonstration projects and sa
 - Shared project selection in the menu-bar popover and the main window, with project creation, editing, colors and reversible archiving.
 - Optional tasks within projects, with creation, renaming, completion, reopening and per-task focus analytics.
 - A local SQLite history of completed and ended-early focus sessions, including sessions without a project and their actual active durations.
-- Crystal analytics for day, week, month and year, with project breakdowns, period navigation, hover durations on the chart and an interactive annual activity heatmap.
+- Crystal analytics for day, week, month and year, with project and task breakdowns, comparisons, period navigation, hover durations, an annual activity heatmap and a dedicated Insights section.
 - A menu-bar-first macOS app with no Dock icon while its windows are closed. Opening Analytics, Settings, History or the timer window temporarily shows the app in the Dock.
 - Optional native notifications and sound, configurable system-wide keyboard shortcuts, and launch at login.
 - No third-party dependencies.
@@ -88,7 +88,7 @@ Choose a project from the project pill before starting a focus session. **New Pr
 
 The history button (clock with circular arrow) opens the saved focus-session list. Completed and ended-early sessions appear there; break time and paused time are excluded. Add missed sessions manually, edit the project, task, start time or duration, or delete a session after confirmation. Project and start-time corrections preserve recorded focus segments. Changing a duration replaces its segments with one continuous interval. History changes update Crystal and focus-goal progress.
 
-Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Switching from the current period to Day selects today; historical periods retain their selected date, and returning to the current period restores today. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
+Open **Analytics** (bar chart icon) from the full timer window. Choose Day, Week, Month or Year, navigate periods, select a project from the sidebar, or click a day on the yearly heatmap. Switching from the current period to Day selects today; historical periods retain their selected date, and returning to the current period restores today. The Overview compares focus time, sessions and average duration with the previous period (current periods compare through the corresponding local time). Insights shows focus by hour and weekday, all-time active-day streaks for the selected filter, longest and average sessions, Pomodoro/Flow breakdowns and completion status. Daily goal insights use the current target for past days and are available across all projects. Analytics, History and Settings share a single window with a segmented navigation control. The Window menu also provides Timer (⌘1), Analytics (⌘2) and History (⌘3).
 
 On a second launch of the already-running application from Finder or Spotlight, Luma opens Analytics. Closing the last full window returns to menu-bar-only mode.
 
@@ -154,7 +154,7 @@ There is one periodic display timer while a session is running and none while it
 
 The database is stored at `~/Library/Application Support/Focus/focus.sqlite3`. Projects, focus sessions, actual active segments and a timer checkpoint are stored in the versioned schema. Active segments are persisted on pause, skip, reset, sleep, quit or completion (including manual Flow completion); the checkpoint is also saved at start and resume. Time on a break or pause is never added to focus history. The display tick performs no database writes. Archived projects retain their historical session links.
 
-Schema v2 added a date-range index. Schema v3 added the session mode, defaulting existing records to Pomodoro. Schema v4 adds project tasks and optional task links to sessions. Both migrations preserve previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks.
+Schema v2 added a date-range index. Schema v3 added the session mode, defaulting existing records to Pomodoro. Schema v4 adds project tasks and optional task links to sessions. Both migrations preserve previous records. Analytics aggregates confirmed focus segments, including saved work in a paused session, with exact elapsed durations split across calendar boundaries. The annual heatmap follows the selected date's year and clicking a day switches to its daily report. The currently running portion is included once it is checkpointed as a confirmed segment (pause, completion or early end). No analytics queries or chart updates occur on display ticks. All-time daily streak totals are queried only when Insights is opened or its data/filter changes, and aggregated by local calendar day without retaining the entire history.
 
 Previous 0.1/0.2 timer checkpoints are migrated on first launch. History begins with newly recorded focus time because earlier releases did not record sessions. The session, segment and checkpoint commit atomically. If a transaction fails, Focus preserves the transition in memory, stops the timer and offers a retry rather than duplicating the session.
 
@@ -185,7 +185,7 @@ For repeatable Release measurements, launch with an isolated temporary SQLite da
 open -n DerivedData/Build/Products/Release/Focus.app --args --benchmark-running
 ```
 
-Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-phase shortBreak` or `--benchmark-phase longBreak` to benchmark a break with isolated preferences. Add `--benchmark-flow` to preview or benchmark the stopwatch, or `--benchmark-tasks` to seed and select representative project tasks in an isolated benchmark. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
+Use `--benchmark-idle` for the idle mode. Add `--benchmark-theme solar`, `--benchmark-theme prism`, or `--benchmark-theme beam`, and optionally `--benchmark-appearance light` or `--benchmark-appearance dark` to test a specific appearance without changing user preferences. Add `--benchmark-phase shortBreak` or `--benchmark-phase longBreak` to benchmark a break with isolated preferences. Add `--benchmark-flow` to preview or benchmark the stopwatch, or `--benchmark-tasks` to seed and select representative project tasks in an isolated benchmark. Add `--benchmark-window` or `--benchmark-popover` to open the corresponding interface. `--benchmark-analytics` opens Crystal with representative fixture segments **only in its isolated test database**. Add `--benchmark-insights` for additional varied sessions and consecutive days of activity. `--benchmark-settings` opens Settings with system authorization actions disabled, and `--benchmark-close-analytics` opens and then closes the analytics window to measure the return to menu-bar mode. Use Activity Monitor or `top -l 6 -s 2 -pid PID -stats pid,command,cpu,mem,threads,time,idlew` to measure the Focus process.
 
 ### Baseline (0.1.0, December 25, 2026)
 
@@ -237,8 +237,7 @@ Release bundle size: approximately 4.1 MB, including the app icon. The timer vie
 
 ## Roadmap
 
-- Additional calendar insights.
-- Enhanced insights.
+- Export and further timer controls.
 
 ## Русский
 

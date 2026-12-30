@@ -405,14 +405,15 @@ final class TimerController {
         try store.analyticsSegments(in: interval)
     }
 
+    func dailyFocusTotals(filter: AnalyticsFilter, calendar: Calendar) throws -> [Date: TimeInterval] {
+        try store.dailyFocusTotals(filter: filter, calendar: calendar)
+    }
+
     func retrySave() {
         guard let pendingSave else { storageError = false; return }
         do {
             try store.saveTimer(pendingSave.state, session: pendingSave.session, segment: pendingSave.segment)
-            if pendingSave.segment != nil { analyticsRevision += 1 }
-            if let session = pendingSave.session, session.status != .active, session.actualDuration > 0 {
-                historyRevision += 1
-            }
+            publishSavedSession(pendingSave.session, segment: pendingSave.segment)
             self.pendingSave = nil
             hasPendingSave = false
             storageError = false
@@ -453,10 +454,7 @@ final class TimerController {
         )
         do {
             try store.saveTimer(state, session: session, segment: segment)
-            if segment != nil { analyticsRevision += 1 }
-            if let session, session.status != .active, session.actualDuration > 0 {
-                historyRevision += 1
-            }
+            publishSavedSession(session, segment: segment)
             storageError = false
         } catch {
             // Freeze an unsaved transition immediately. Retry the same IDs rather
@@ -478,6 +476,12 @@ final class TimerController {
         updateProjectAvailability()
         publish(at: now)
         updateDisplayTimer()
+    }
+
+    private func publishSavedSession(_ session: FocusSession?, segment: FocusSegment?) {
+        let isFinalized = session.map { $0.status != .active && $0.actualDuration > 0 } ?? false
+        if segment != nil || isFinalized { analyticsRevision += 1 }
+        if isFinalized { historyRevision += 1 }
     }
 
     private func updateProjectAvailability() {

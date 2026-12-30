@@ -76,6 +76,18 @@ final class LanguageSettings {
         return text("history.duration.seconds", seconds)
     }
 
+    func analyticsAxisDuration(_ duration: TimeInterval) -> String {
+        let seconds = Int(max(0, duration).rounded())
+        if seconds >= 3600 {
+            let hours = seconds / 3600
+            let minutes = seconds / 60 % 60
+            return minutes == 0 ? text("analytics.axisHours", Double(hours))
+                : text("analytics.axisHoursMinutes", hours, minutes)
+        }
+        if seconds >= 60 || seconds == 0 { return text("analytics.axisMinutes", seconds / 60) }
+        return text("history.duration.seconds", seconds)
+    }
+
     func presetSummary(_ preset: TimerPreset) -> String {
         let values = preset.intervals
         return text("preset.summary", values.focusMinutes, values.shortBreakMinutes,

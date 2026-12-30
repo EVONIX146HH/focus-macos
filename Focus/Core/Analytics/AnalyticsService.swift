@@ -75,6 +75,8 @@ struct AnalyticsSegment: Equatable, Sendable {
     let actualDuration: TimeInterval
     var taskID: UUID? = nil
     var taskName: String? = nil
+    var mode: TimerMode = .pomodoro
+    var status: FocusSessionStatus = .completed
 }
 
 struct AnalyticsProjectTotal: Identifiable, Equatable, Sendable {
@@ -126,6 +128,57 @@ struct AnalyticsReport: Equatable, Sendable {
     let heatmap: ActivityHeatmap
 }
 
+struct AnalyticsComparison: Equatable, Sendable {
+    let totalDuration: TimeInterval
+    let sessionCount: Int
+    let averageDuration: TimeInterval
+}
+
+struct ActivityStreak: Equatable, Sendable {
+    let current: Int
+    let best: Int
+}
+
+struct AnalyticsModeTotal: Identifiable, Equatable, Sendable {
+    let mode: TimerMode
+    var duration: TimeInterval = 0
+    var sessionCount = 0
+
+    var id: TimerMode { mode }
+}
+
+struct AnalyticsStatusTotal: Identifiable, Equatable, Sendable {
+    let status: FocusSessionStatus
+    var sessionCount = 0
+
+    var id: FocusSessionStatus { status }
+}
+
+struct AnalyticsGoalInsights: Equatable, Sendable {
+    let target: TimeInterval
+    let reachedDays: Int
+    let elapsedDays: Int
+    let streak: ActivityStreak
+
+    var completionRate: Double {
+        elapsedDays > 0 ? Double(reachedDays) / Double(elapsedDays) : 0
+    }
+}
+
+struct AnalyticsInsights: Equatable, Sendable {
+    let hours: [TimeInterval]
+    // Calendar weekday numbers, Sunday = 1 through Saturday = 7.
+    let weekdays: [TimeInterval]
+    let activeStreak: ActivityStreak
+    let longestSessionDuration: TimeInterval
+    let averageSessionDuration: TimeInterval
+    let modes: [AnalyticsModeTotal]
+    let statuses: [AnalyticsStatusTotal]
+    let goals: AnalyticsGoalInsights?
+
+    var sessionCount: Int { modes.reduce(0) { $0 + $1.sessionCount } }
+}
+
 enum AnalyticsService {
     static func interval(
         for period: AnalyticsPeriod, anchor: Date, calendar: Calendar
@@ -142,6 +195,147 @@ enum AnalyticsService {
         let periodInterval = interval(for: period, anchor: anchor, calendar: calendar)
         let year = interval(for: .year, anchor: anchor, calendar: calendar)
         return DateInterval(start: min(periodInterval.start, year.start), end: max(periodInterval.end, year.end))
+    }
+
+    /// Match the elapsed part of the current period to the corresponding
+    /// local time in the previous one; historical periods compare in full.
+    static func comparisonInterval(for period: AnalyticsPeriod, anchor: Date, calendar: Calendar, now: Date) -> DateInterval {
+        let current = interval(for: period, anchor: anchor, calendar: calendar)
+        guard let previousStart = calendar.date(byAdding: period.component, value: -1, to: current.start) else {
+            return DateInterval(start: current.start, duration: 0)
+        }
+        let previous = interval(for: period, anchor: previousStart, calendar: calendar)
+        guard current.start <= now, now < current.end,
+              let matchedEnd = calendar.date(byAdding: period.component, value: -1, to: now) else { return previous }
+        return DateInterval(start: previous.start, end: max(previous.start, min(previous.end, matchedEnd)))
+    }
+
+    static func comparison(
+        segments: [AnalyticsSegment], period: AnalyticsPeriod, anchor: Date,
+        filter: AnalyticsFilter, calendar: Calendar, now: Date
+    ) -> AnalyticsComparison {
+        let previous = comparisonInterval(for: period, anchor: anchor, calendar: calendar, now: now)
+        var sessions: Set<UUID> = []
+        var total: TimeInterval = 0
+        for segment in segments where filter.includes(segment.projectID, taskID: segment.taskID) {
+            let duration = contribution(of: segment, to: previous)
+            if duration > 0 {
+                total += duration
+                sessions.insert(segment.sessionID)
+            }
+        }
+        let fullPrevious = interval(for: period, anchor: previous.start, calendar: calendar)
+        let divisor = period == .day ? max(1, sessions.count)
+            : max(1, elapsedDayCount(in: fullPrevious, through: previous.end, calendar: calendar))
+        return AnalyticsComparison(totalDuration: total, sessionCount: sessions.count, averageDuration: total / Double(divisor))
+    }
+
+    static func elapsedDayCount(in range: DateInterval, through now: Date, calendar: Calendar) -> Int {
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return 0 }
+        let end = max(range.start, min(tomorrow, range.end))
+        return max(0, calendar.dateComponents([.day], from: range.start, to: end).day ?? 0)
+    }
+
+    static func insights(
+        segments: [AnalyticsSegment], period: AnalyticsPeriod, anchor: Date, filter: AnalyticsFilter,
+        dailyTotals: [Date: TimeInterval], dailyGoal: TimeInterval, calendar: Calendar, now: Date
+    ) -> AnalyticsInsights {
+        let range = interval(for: period, anchor: anchor, calendar: calendar)
+        let hourBuckets = intervals(of: .hour, within: range, calendar: calendar)
+        // Precompute local hour and weekday values once per calendar bucket.
+        let hourIndices = hourBuckets.map { calendar.component(.hour, from: $0.start) }
+        let weekdayIndices = hourBuckets.map { calendar.component(.weekday, from: $0.start) - 1 }
+        var hours = Array(repeating: TimeInterval(0), count: 24)
+        var weekdays = Array(repeating: TimeInterval(0), count: 7)
+        struct SessionTotal {
+            let mode: TimerMode
+            let status: FocusSessionStatus
+            var duration: TimeInterval
+        }
+        var sessions: [UUID: SessionTotal] = [:]
+        for segment in segments where filter.includes(segment.projectID, taskID: segment.taskID) {
+            let duration = contribution(of: segment, to: range)
+            guard duration > 0 else { continue }
+            var session = sessions[segment.sessionID] ?? SessionTotal(mode: segment.mode, status: segment.status, duration: 0)
+            session.duration += duration
+            sessions[segment.sessionID] = session
+            distribute(segment, across: hourBuckets) { index, amount in
+                hours[hourIndices[index]] += amount
+                weekdays[weekdayIndices[index]] += amount
+            }
+        }
+        var modes = TimerMode.allCases.map { AnalyticsModeTotal(mode: $0) }
+        var statuses = [FocusSessionStatus.completed, .endedEarly, .active].map { AnalyticsStatusTotal(status: $0) }
+        for session in sessions.values {
+            if let index = modes.firstIndex(where: { $0.mode == session.mode }) {
+                modes[index].duration += session.duration
+                modes[index].sessionCount += 1
+            }
+            if let index = statuses.firstIndex(where: { $0.status == session.status }) {
+                statuses[index].sessionCount += 1
+            }
+        }
+        let total = sessions.values.reduce(0) { $0 + $1.duration }
+        let goal = filter == .all && dailyGoal > 0
+            ? goalInsights(dailyTotals: dailyTotals, target: dailyGoal, range: range, calendar: calendar, now: now) : nil
+        return AnalyticsInsights(
+            hours: hours, weekdays: weekdays,
+            activeStreak: streak(dailyTotals: dailyTotals, threshold: 0, calendar: calendar, now: now),
+            longestSessionDuration: sessions.values.map(\.duration).max() ?? 0,
+            averageSessionDuration: total / Double(max(1, sessions.count)),
+            modes: modes, statuses: statuses, goals: goal
+        )
+    }
+
+    /// Accumulate confirmed activity by local calendar day without retaining
+    /// the complete segment history in the dashboard. DST days stay calendar-aware.
+    static func addDailyActivity(
+        startedAt: Date, endedAt: Date, duration: TimeInterval, calendar: Calendar,
+        totals: inout [Date: TimeInterval]
+    ) {
+        let span = endedAt.timeIntervalSince(startedAt)
+        guard duration.isFinite, duration > 0, span.isFinite, span > 0 else { return }
+        var cursor = startedAt
+        while cursor < endedAt, let day = calendar.dateInterval(of: .day, for: cursor), day.end > cursor {
+            let end = min(endedAt, day.end)
+            totals[day.start, default: 0] += duration * min(1, end.timeIntervalSince(cursor) / span)
+            cursor = end
+        }
+    }
+
+    static func streak(dailyTotals: [Date: TimeInterval], threshold: TimeInterval, calendar: Calendar, now: Date) -> ActivityStreak {
+        let today = calendar.startOfDay(for: now)
+        let activeDays = dailyTotals.filter { date, duration in
+            date <= today && duration > 0 && duration >= threshold
+        }.keys.sorted()
+        var previous: Date?
+        var current = 0
+        var best = 0
+        for date in activeDays {
+            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == date {
+                current += 1
+            } else {
+                current = 1
+            }
+            best = max(best, current)
+            previous = date
+        }
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+        // Today can still be completed; an unfulfilled day breaks the streak at midnight.
+        if previous != today && previous != yesterday { current = 0 }
+        return ActivityStreak(current: current, best: best)
+    }
+
+    private static func goalInsights(
+        dailyTotals: [Date: TimeInterval], target: TimeInterval, range: DateInterval, calendar: Calendar, now: Date
+    ) -> AnalyticsGoalInsights {
+        let dayCount = elapsedDayCount(in: range, through: now, calendar: calendar)
+        let today = calendar.startOfDay(for: now)
+        let reached = dailyTotals.filter { date, duration in
+            date >= range.start && date < range.end && date <= today && duration >= target
+        }.count
+        return AnalyticsGoalInsights(target: target, reachedDays: reached, elapsedDays: dayCount,
+                                     streak: streak(dailyTotals: dailyTotals, threshold: target, calendar: calendar, now: now))
     }
 
     static func report(
@@ -194,14 +388,8 @@ enum AnalyticsService {
             }
         }
 
-        let elapsedDays: Int
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
-            let end = max(periodInterval.start, min(tomorrow, periodInterval.end))
-            elapsedDays = max(1, calendar.dateComponents([.day], from: periodInterval.start, to: end).day ?? 1)
-        } else {
-            elapsedDays = 1
-        }
-        let divisor = period == .day ? max(1, sessions.count) : elapsedDays
+        let divisor = period == .day ? max(1, sessions.count)
+            : max(1, elapsedDayCount(in: periodInterval, through: now, calendar: calendar))
 
         return AnalyticsReport(
             period: period,
@@ -242,6 +430,7 @@ enum AnalyticsService {
     }
 
     private static func contribution(of segment: AnalyticsSegment, to range: DateInterval) -> TimeInterval {
+        guard segment.actualDuration.isFinite, segment.actualDuration > 0, segment.endedAt > segment.startedAt else { return 0 }
         let overlap = min(segment.endedAt, range.end).timeIntervalSince(max(segment.startedAt, range.start))
         guard overlap > 0 else { return 0 }
         // Persisted segment timestamps define its period; actual duration
