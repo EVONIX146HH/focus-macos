@@ -19,25 +19,26 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(alignment: .center, spacing: 8) {
                 Text(language.text("history.title"))
                     .font(.system(size: 23, weight: .semibold))
-                Spacer()
+                Text(language.text("history.savedCount", records.count))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                Spacer(minLength: 12)
                 filterMenu
                 Menu {
                     Button(language.text("export.historyCSV"), action: exportHistory)
                 } label: {
-                    Label(language.text("export.title"), systemImage: "square.and.arrow.up")
-                        .labelStyle(.iconOnly)
+                    WorkspaceControlIcon(symbol: "square.and.arrow.up")
                 }
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help(language.text("export.title"))
                 .accessibilityLabel(language.text("export.title"))
                 .disabled(loadFailed)
-                Text(language.text("history.savedCount", records.count))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 Button {
                     editor = HistoryEditorSelection(record: nil)
                 } label: {
@@ -46,6 +47,7 @@ struct HistoryView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(timer.hasPendingSave)
             }
+            .controlSize(.regular)
             .padding(20)
 
             if let actionError {
@@ -144,7 +146,7 @@ struct HistoryView: View {
             Label(filterTitle, systemImage: "line.3.horizontal.decrease")
                 .lineLimit(1)
         }
-        .frame(maxWidth: 165)
+        .frame(width: 160, alignment: .trailing)
         .help(filterTitle)
         .accessibilityLabel(language.text("export.filter"))
     }
@@ -200,18 +202,20 @@ struct HistoryView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Button {
                     editor = HistoryEditorSelection(record: record)
                 } label: {
-                    Image(systemName: "pencil")
+                    WorkspaceControlIcon(symbol: "pencil")
+                        .frame(width: 24, height: 24)
                 }
                 .help(language.text("history.edit"))
                 .accessibilityLabel(language.text("history.edit"))
                 Button {
                     deletingRecord = record
                 } label: {
-                    Image(systemName: "trash")
+                    WorkspaceControlIcon(symbol: "trash")
+                        .frame(width: 24, height: 24)
                 }
                 .help(language.text("history.delete"))
                 .accessibilityLabel(language.text("history.delete"))

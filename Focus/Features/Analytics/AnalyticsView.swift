@@ -200,19 +200,22 @@ struct AnalyticsView: View {
             filter = value
         } label: {
             HStack(spacing: 7) {
-                if let symbol {
-                    Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
-                } else if let color {
-                    Circle().fill(color).frame(width: 8, height: 8)
-                } else {
-                    Image(systemName: "square.grid.2x2").font(.caption)
+                Group {
+                    if let symbol {
+                        Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
+                    } else if let color {
+                        Circle().fill(color).frame(width: 8, height: 8)
+                    } else {
+                        Image(systemName: "square.grid.2x2").font(.system(size: 11))
+                    }
                 }
+                .frame(width: 12, height: 12)
                 Text(name).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 12))
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 31, alignment: .leading)
             .background(filter == value ? palette.focus.opacity(0.17) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
@@ -223,7 +226,7 @@ struct AnalyticsView: View {
 
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .center, spacing: 8) {
                 Text(title)
                     .font(.system(size: 23, weight: .semibold))
                     .lineLimit(1)
@@ -238,13 +241,13 @@ struct AnalyticsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 266)
+                .frame(width: 290, alignment: .trailing)
             }
-            HStack(spacing: 9) {
+            HStack(alignment: .center, spacing: 8) {
                 Button {
                     navigate(-1)
                 } label: {
-                    Image(systemName: "chevron.left").frame(width: 16, height: 16)
+                    WorkspaceControlIcon(symbol: "chevron.left")
                 }
                 .help(language.text("analytics.previous"))
                 .accessibilityLabel(language.text("analytics.previous"))
@@ -255,12 +258,12 @@ struct AnalyticsView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .frame(width: 205, alignment: .leading)
+                    .frame(width: 195, alignment: .center)
 
                 Button {
                     navigate(1)
                 } label: {
-                    Image(systemName: "chevron.right").frame(width: 16, height: 16)
+                    WorkspaceControlIcon(symbol: "chevron.right")
                 }
                 .disabled(range.end > Date())
                 .help(language.text("analytics.next"))
@@ -274,15 +277,14 @@ struct AnalyticsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 166)
+                .frame(width: 166, alignment: .trailing)
                 Button(language.text("analytics.current")) { selection.anchor = Date() }
                     .buttonStyle(.bordered)
                 Menu {
                     Button(language.text("export.analyticsCSV")) { exportAnalytics(pdf: false) }
                     Button(language.text("export.analyticsPDF")) { exportAnalytics(pdf: true) }
                 } label: {
-                    Label(language.text("export.title"), systemImage: "square.and.arrow.up")
-                        .labelStyle(.iconOnly)
+                    WorkspaceControlIcon(symbol: "square.and.arrow.up")
                 }
                 .menuIndicator(.hidden)
                 .fixedSize()
@@ -290,8 +292,9 @@ struct AnalyticsView: View {
                 .accessibilityLabel(language.text("export.title"))
                 .disabled(report == nil || loadFailed)
             }
-            .controlSize(.small)
+            .buttonStyle(.bordered)
         }
+        .controlSize(.regular)
     }
 
     private func rangeLabel(_ interval: DateInterval) -> String {

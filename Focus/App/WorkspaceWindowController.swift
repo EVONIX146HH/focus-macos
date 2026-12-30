@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+/// Consistent glyph sizing for the small controls in workspace toolbars.
+struct WorkspaceControlIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 16, height: 16)
+    }
+}
+
 private enum WorkspaceSection: CaseIterable, Hashable {
     case analytics, history, settings
 
@@ -57,6 +68,7 @@ private struct WorkspaceView: View {
                     Label(language.text("timer.window"), systemImage: "timer")
                 }
             }
+            .controlSize(.regular)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .background(theme.palette(dark: colorScheme == .dark).surface)
