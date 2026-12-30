@@ -38,8 +38,8 @@ The Windows installer is unsigned and has been verified on Windows 11 x64. Suppo
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/timer-solar.png" alt="Luma timer ready for a project task" width="410" />
-  <img src="docs/screenshots/timer-active-solar.png" alt="Minimal active focus timer" width="410" />
+  <img src="docs/screenshots/focus-timer-ready.png" alt="Luma timer ready for a project task" width="410" />
+  <img src="docs/screenshots/focus-timer-running.png" alt="Minimal active focus timer" width="410" />
 </p>
 <p align="center"><sub>Ready Pomodoro timer and minimal active session in Solar Dark</sub></p>
 

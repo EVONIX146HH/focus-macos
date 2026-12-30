@@ -38,8 +38,8 @@ Luma — нативный таймер Pomodoro и Flow с проектами, �
 ## Скриншоты
 
 <p align="center">
-  <img src="docs/screenshots/timer-solar.png" alt="Таймер Luma с выбранным проектом и задачей" width="410" />
-  <img src="docs/screenshots/timer-active-solar.png" alt="Минимальный интерфейс активного таймера" width="410" />
+  <img src="docs/screenshots/focus-timer-ready.png" alt="Таймер Luma с выбранным проектом и задачей" width="410" />
+  <img src="docs/screenshots/focus-timer-running.png" alt="Минимальный интерфейс активного таймера" width="410" />
 </p>
 <p align="center"><sub>Настройка Pomodoro и минимальный активный таймер в теме Solar Dark</sub></p>
 
