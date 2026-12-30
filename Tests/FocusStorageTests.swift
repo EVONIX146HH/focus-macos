@@ -3,6 +3,28 @@ import SQLite3
 import XCTest
 
 final class FocusStorageTests: XCTestCase {
+    func testHistoryExportCanReadAllMatchingSessionsBeyondPageLimit() async throws {
+        try await MainActor.run {
+            let store = try SQLiteStore()
+            let now = Date(timeIntervalSince1970: 1_700_000_000)
+            let timer = try TimerController(store: store, defaults: nil, now: { 0 }, date: { now })
+            XCTAssertTrue(timer.createProject(name: "Project", color: .blue))
+            let project = try XCTUnwrap(timer.selectedProjectID)
+            XCTAssertTrue(timer.createTask(projectID: project, name: "Task"))
+            let task = try XCTUnwrap(timer.selectedTaskID)
+            for index in 0..<105 {
+                try timer.createHistorySession(HistorySessionInput(projectID: project,
+                    startedAt: now.addingTimeInterval(-Double(120 + index * 120)), duration: 60, taskID: task))
+            }
+            try timer.createHistorySession(HistorySessionInput(projectID: nil, startedAt: now.addingTimeInterval(-60), duration: 30))
+            XCTAssertEqual(try store.history().count, 100)
+            XCTAssertEqual(try store.history(limit: nil).count, 106)
+            XCTAssertEqual(try store.history(limit: nil, filter: .task(task)).count, 105)
+            XCTAssertEqual(try store.history(limit: 100, filter: .project(project)).count, 100)
+            XCTAssertEqual(try store.history(limit: nil, filter: .unassigned).count, 1)
+        }
+    }
+
     func testProjectTasksTrackPomodoroAndFlowAndPreserveSelection() async throws {
         try await MainActor.run {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("luma-tasks-\(UUID()).sqlite3")

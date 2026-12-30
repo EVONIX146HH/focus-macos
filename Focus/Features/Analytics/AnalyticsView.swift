@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CrystalSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
@@ -276,6 +277,18 @@ struct AnalyticsView: View {
                 .frame(width: 166)
                 Button(language.text("analytics.current")) { selection.anchor = Date() }
                     .buttonStyle(.bordered)
+                Menu {
+                    Button(language.text("export.analyticsCSV")) { exportAnalytics(pdf: false) }
+                    Button(language.text("export.analyticsPDF")) { exportAnalytics(pdf: true) }
+                } label: {
+                    Label(language.text("export.title"), systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly)
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(language.text("export.title"))
+                .accessibilityLabel(language.text("export.title"))
+                .disabled(report == nil || loadFailed)
             }
             .controlSize(.small)
         }
@@ -587,6 +600,37 @@ struct AnalyticsView: View {
             .frame(height: 4)
         }
         .contentShape(Rectangle())
+    }
+
+    private func exportAnalytics(pdf: Bool) {
+        // Refresh the saved data for the exact selection before taking the snapshot.
+        reload(force: true)
+        guard let report, !loadFailed else {
+            ExportPresentation.showError(language: language)
+            return
+        }
+        let export = AnalyticsExport(report: report, segments: cachedSegments, filter: filter)
+        let date = DateFormatter()
+        date.calendar = calendar
+        date.timeZone = calendar.timeZone
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.dateFormat = "yyyy-MM-dd"
+        let filename = "Luma-analytics-" + report.period.rawValue + "-" + date.string(from: report.interval.start)
+        if pdf {
+            reloadInsights()
+            guard let insights, !insightsLoadFailed,
+                  let data = AnalyticsPDF(export: export, comparison: comparison, insights: insights,
+                                          title: filter == .all ? language.text("analytics.allProjects") : title,
+                                          rangeLabel: rangeLabel(report.interval), calendar: calendar,
+                                          language: language).data() else {
+                ExportPresentation.showError(language: language)
+                return
+            }
+            ExportPresentation.save(data, type: .pdf, filename: filename + ".pdf", language: language)
+        } else {
+            ExportPresentation.save(ExportService.analyticsCSV(export, calendar: calendar), type: .commaSeparatedText,
+                                    filename: filename + ".csv", language: language)
+        }
     }
 
     private func reload(force: Bool = false) {

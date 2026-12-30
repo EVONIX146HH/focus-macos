@@ -63,6 +63,7 @@ All screenshots show Luma 0.7.4 in Solar Dark with demonstration projects and sa
 - Optional tasks within projects, with creation, renaming, completion, reopening and per-task focus analytics.
 - A local SQLite history of completed and ended-early focus sessions, including sessions without a project and their actual active durations.
 - Crystal analytics for day, week, month and year, with project and task breakdowns, comparisons, period navigation, hover durations, an annual activity heatmap and a dedicated Insights section.
+- Export complete or project/task-filtered history to CSV, and the selected analytics period to CSV or a paginated PDF report with charts. CSV uses UTF-8 with a BOM, ISO-8601 timestamps in the local time zone, and numeric durations in seconds. Analytics CSV has a period total row and per-bucket project/task rows; session counts are distinct within each row, so a session spanning multiple buckets may appear in several rows.
 - A menu-bar-first macOS app with no Dock icon while its windows are closed. Opening Analytics, Settings, History or the timer window temporarily shows the app in the Dock.
 - Optional native notifications and sound, configurable system-wide keyboard shortcuts, and launch at login.
 - No third-party dependencies.
@@ -237,7 +238,7 @@ Release bundle size: approximately 4.1 MB, including the app icon. The timer vie
 
 ## Roadmap
 
-- Export and further timer controls.
+- Further timer controls.
 
 ## Русский
 

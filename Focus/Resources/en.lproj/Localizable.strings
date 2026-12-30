@@ -249,3 +249,16 @@
 "insights.goal.hint" = "Past days use the current daily target. Streaks cover all recorded time.";
 "insights.goal.disabled" = "Set a daily focus goal in Settings to track your progress.";
 "insights.percent" = "%.0f%%";
+
+"export.title" = "Export";
+"export.save" = "Save";
+"export.error" = "Could not export the data. Please try again.";
+"export.analyticsCSV" = "Analytics (CSV)";
+"export.analyticsPDF" = "Analytics report (PDF)";
+"export.historyCSV" = "Session history (CSV)";
+"export.filter" = "Filter by project or task";
+"export.allTasks" = "All tasks";
+"export.report" = "Focus analytics report";
+"export.breakdown" = "Project and task breakdown";
+"export.previous" = "Previous: %@";
+"export.moreBreakdown" = "See the full breakdown on the following pages.";

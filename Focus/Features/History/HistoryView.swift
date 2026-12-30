@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HistoryView: View {
     let timer: TimerController
@@ -8,6 +9,7 @@ struct HistoryView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var records: [HistoryEntry] = []
     @State private var limit = 100
+    @State private var filter: AnalyticsFilter = .all
     @State private var loadFailed = false
     @State private var editor: HistoryEditorSelection?
     @State private var deletingRecord: HistoryEntry?
@@ -21,6 +23,18 @@ struct HistoryView: View {
                 Text(language.text("history.title"))
                     .font(.system(size: 23, weight: .semibold))
                 Spacer()
+                filterMenu
+                Menu {
+                    Button(language.text("export.historyCSV"), action: exportHistory)
+                } label: {
+                    Label(language.text("export.title"), systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly)
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(language.text("export.title"))
+                .accessibilityLabel(language.text("export.title"))
+                .disabled(loadFailed)
                 Text(language.text("history.savedCount", records.count))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -81,6 +95,10 @@ struct HistoryView: View {
         .background(theme.palette(dark: colorScheme == .dark).background)
         .onAppear(perform: reload)
         .onChange(of: timer.historyRevision) { _, _ in reload() }
+        .onChange(of: filter) { _, _ in
+            limit = 100
+            reload()
+        }
         .sheet(item: $editor) { selection in
             HistorySessionEditor(timer: timer, language: language, record: selection.record,
                                  defaultMinutes: preferences.value.intervals.focusMinutes)
@@ -94,6 +112,56 @@ struct HistoryView: View {
         } message: { _ in
             Text(language.text("history.delete.detail"))
         }
+    }
+
+    private var filterTitle: String {
+        switch filter {
+        case .all: language.text("analytics.allProjects")
+        case .unassigned: language.text("project.none")
+        case let .project(id): timer.projects.first { $0.id == id }?.name ?? language.text("project.none")
+        case let .task(id): timer.tasks.first { $0.id == id }?.name ?? language.text("task.none")
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            filterOption(language.text("analytics.allProjects"), value: .all)
+            filterOption(language.text("project.none"), value: .unassigned)
+            ForEach(timer.projects) { project in
+                let tasks = timer.tasks(for: project.id)
+                if tasks.isEmpty {
+                    filterOption(project.name, value: .project(project.id))
+                } else {
+                    Menu(project.name) {
+                        filterOption(language.text("export.allTasks"), value: .project(project.id))
+                        ForEach(tasks) { task in
+                            filterOption(task.name, value: .task(task.id))
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(filterTitle, systemImage: "line.3.horizontal.decrease")
+                .lineLimit(1)
+        }
+        .frame(maxWidth: 165)
+        .help(filterTitle)
+        .accessibilityLabel(language.text("export.filter"))
+    }
+
+    private func filterOption(_ name: String, value: AnalyticsFilter) -> some View {
+        Button { filter = value } label: {
+            if filter == value { Label(name, systemImage: "checkmark") }
+            else { Text(name) }
+        }
+    }
+
+    private func exportHistory() {
+        do {
+            let records = try timer.history(limit: nil, filter: filter)
+            let data = ExportService.historyCSV(records, calendar: .current)
+            ExportPresentation.save(data, type: .commaSeparatedText, filename: "Luma-history.csv", language: language)
+        } catch { ExportPresentation.showError(language: language) }
     }
 
     private func row(_ record: HistoryEntry) -> some View {
@@ -166,7 +234,7 @@ struct HistoryView: View {
 
     private func reload() {
         do {
-            records = try timer.history(limit: limit)
+            records = try timer.history(limit: limit, filter: filter)
             loadFailed = false
         } catch { loadFailed = true }
     }

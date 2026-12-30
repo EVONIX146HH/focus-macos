@@ -24,6 +24,49 @@ final class AnalyticsTests: XCTestCase {
         )
     }
 
+    func testAnalyticsExportClipsAndGroupsByTaskAndBucket() throws {
+        let now = date(2027, 1, 5, 12)
+        let project = UUID(), task = UUID(), session = UUID()
+        var crossing = segment(session: session, project: project, start: date(2027, 1, 4, 23, 50), duration: 1200)
+        crossing.taskID = task
+        crossing.taskName = "Task, \"quoted\""
+        var later = segment(session: session, project: project, start: date(2027, 1, 5, 0, 20), duration: 600)
+        later.taskID = task
+        later.taskName = crossing.taskName
+        let other = segment(project: project, start: date(2027, 1, 5, 0, 40), duration: 600)
+        let entries = [crossing, later, other]
+        let filter = AnalyticsFilter.task(task)
+        let report = AnalyticsService.report(segments: entries, period: .day, anchor: now,
+                                             filter: filter, calendar: calendar, now: now)
+        let export = AnalyticsExport(report: report, segments: entries, filter: filter)
+        XCTAssertEqual(report.totalDuration, 1200)
+        XCTAssertEqual(export.breakdown.count, 1)
+        XCTAssertEqual(export.breakdown[0].duration, 1200)
+        XCTAssertEqual(export.breakdown[0].sessions.count, 1)
+        XCTAssertEqual(export.buckets[0][0].duration, 1200)
+        let data = ExportService.analyticsCSV(export, calendar: calendar)
+        let csv = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(csv.contains("Task, \"\"quoted\"\""))
+        XCTAssertTrue(csv.contains("2027-01-05T00:00:00Z"))
+        XCTAssertTrue(csv.contains("1200.000000"))
+    }
+
+    func testHistoryCSVPreservesUnicodeAndEscapesSpreadsheetFormulas() throws {
+        let start = date(2027, 1, 5, 10)
+        let session = FocusSession(id: UUID(), projectID: UUID(), startedAt: start, plannedDuration: nil,
+                                   actualDuration: 42.5, endedAt: start.addingTimeInterval(42.5),
+                                   status: .completed, mode: .flow, taskID: UUID())
+        let entry = HistoryEntry(session: session, projectName: "=SUM(1,2)", projectColor: .blue,
+                                 taskName: "Задача, \"тест\"")
+        let data = ExportService.historyCSV([entry], calendar: calendar)
+        XCTAssertEqual(Array(data.prefix(3)), [0xEF, 0xBB, 0xBF])
+        let csv = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(csv.contains("'=SUM(1,2)"))
+        XCTAssertTrue(csv.contains("Задача, \"\"тест\"\""))
+        XCTAssertTrue(csv.contains("42.500000"))
+        XCTAssertTrue(csv.contains("flow"))
+    }
+
     func testComparisonMatchesElapsedPeriodAndCountsDistinctConfirmedSessions() {
         let now = date(2027, 1, 5, 10)
         let projectID = UUID()

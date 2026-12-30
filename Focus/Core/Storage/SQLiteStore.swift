@@ -259,17 +259,30 @@ final class SQLiteStore {
             """, [.data(try JSONEncoder().encode(state))])
     }
 
-    func history(limit: Int = 100) throws -> [HistoryEntry] {
-        try query("""
+    func history(limit: Int? = 100, filter: AnalyticsFilter = .all) throws -> [HistoryEntry] {
+        var condition = ""
+        var values: [SQLValue] = []
+        switch filter {
+        case .all: break
+        case .unassigned: condition = "AND s.project_id IS NULL"
+        case let .project(id):
+            condition = "AND s.project_id = ?"
+            values.append(.uuid(id))
+        case let .task(id):
+            condition = "AND s.task_id = ?"
+            values.append(.uuid(id))
+        }
+        if let limit { values.append(.real(Double(max(1, limit)))) }
+        return try query("""
             SELECT s.id, s.project_id, s.started_at, s.ended_at, s.planned_duration,
                    s.actual_duration, s.status, p.name, p.color, s.mode, s.task_id, t.name
             FROM sessions AS s
             LEFT JOIN projects AS p ON p.id = s.project_id
             LEFT JOIN tasks AS t ON t.id = s.task_id
-            WHERE s.status != 'active' AND s.actual_duration > 0
+            WHERE s.status != 'active' AND s.actual_duration > 0 \(condition)
             ORDER BY s.started_at DESC, s.id DESC
-            LIMIT ?
-            """, [.real(Double(max(1, limit)))]) { row in
+            \(limit == nil ? "" : "LIMIT ?")
+            """, values) { row in
             guard let status = FocusSessionStatus(rawValue: try text(row, 6)),
                   let mode = TimerMode(rawValue: try text(row, 9)) else {
                 throw SQLiteStoreError(message: "Invalid session status or mode")

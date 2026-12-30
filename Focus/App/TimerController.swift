@@ -376,8 +376,8 @@ final class TimerController {
         }
     }
 
-    func history(limit: Int) throws -> [HistoryEntry] {
-        try store.history(limit: limit)
+    func history(limit: Int?, filter: AnalyticsFilter = .all) throws -> [HistoryEntry] {
+        try store.history(limit: limit, filter: filter)
     }
 
     func createHistorySession(_ input: HistorySessionInput) throws {

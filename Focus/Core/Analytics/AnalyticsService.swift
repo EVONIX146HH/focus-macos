@@ -438,7 +438,7 @@ enum AnalyticsService {
         return segment.actualDuration * min(1, overlap / segment.endedAt.timeIntervalSince(segment.startedAt))
     }
 
-    private static func distribute(
+    static func distribute(
         _ segment: AnalyticsSegment, across intervals: [DateInterval],
         add: (Int, TimeInterval) -> Void
     ) {

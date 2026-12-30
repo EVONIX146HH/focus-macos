@@ -249,3 +249,16 @@
 "insights.goal.hint" = "Прошлые дни оцениваются по текущей дневной цели. Серии учитываются за всё время.";
 "insights.goal.disabled" = "Установите дневную цель в настройках, чтобы отслеживать прогресс.";
 "insights.percent" = "%.0f%%";
+
+"export.title" = "Экспорт";
+"export.save" = "Сохранить";
+"export.error" = "Не удалось экспортировать данные. Попробуйте ещё раз.";
+"export.analyticsCSV" = "Аналитика (CSV)";
+"export.analyticsPDF" = "Отчёт аналитики (PDF)";
+"export.historyCSV" = "История сессий (CSV)";
+"export.filter" = "Фильтр по проекту или задаче";
+"export.allTasks" = "Все задачи";
+"export.report" = "Отчёт по фокусировке";
+"export.breakdown" = "Проекты и задачи";
+"export.previous" = "Ранее: %@";
+"export.moreBreakdown" = "Полная разбивка на следующих страницах.";
