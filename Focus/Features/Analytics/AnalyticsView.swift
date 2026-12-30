@@ -225,76 +225,105 @@ struct AnalyticsView: View {
     }
 
     private var toolbar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
+            GridRow {
                 Text(title)
                     .font(.system(size: 23, weight: .semibold))
                     .lineLimit(1)
-                Spacer()
-                Picker(language.text("analytics.period"), selection: Binding(
-                    get: { selection.period },
-                    set: { selection.selectPeriod($0, now: Date(), calendar: calendar) }
-                )) {
-                    ForEach(AnalyticsPeriod.allCases, id: \.self) { item in
-                        Text(language.text(item.localizationKey)).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 290, alignment: .trailing)
-            }
-            HStack(alignment: .center, spacing: 8) {
-                Button {
-                    navigate(-1)
-                } label: {
-                    WorkspaceControlIcon(symbol: "chevron.left")
-                }
-                .help(language.text("analytics.previous"))
-                .accessibilityLabel(language.text("analytics.previous"))
-
-                Text(rangeLabel(range))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: 195, alignment: .center)
-
-                Button {
-                    navigate(1)
-                } label: {
-                    WorkspaceControlIcon(symbol: "chevron.right")
-                }
-                .disabled(range.end > Date())
-                .help(language.text("analytics.next"))
-                .accessibilityLabel(language.text("analytics.next"))
-
+                    .gridCellUnsizedAxes(.horizontal)
                 Spacer(minLength: 4)
-                Picker(language.text("analytics.section"), selection: $section) {
-                    ForEach(Section.allCases, id: \.self) { item in
-                        Text(language.text(item.localizationKey)).tag(item)
-                    }
+                    .gridCellUnsizedAxes(.vertical)
+                segmentedControl(AnalyticsPeriod.allCases, selection: period,
+                                 label: { language.text($0.localizationKey) }) { item in
+                    selection.selectPeriod(item, now: Date(), calendar: calendar)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 166, alignment: .trailing)
-                Button(language.text("analytics.current")) { selection.anchor = Date() }
-                    .buttonStyle(.bordered)
-                Menu {
-                    Button(language.text("export.analyticsCSV")) { exportAnalytics(pdf: false) }
-                    Button(language.text("export.analyticsPDF")) { exportAnalytics(pdf: true) }
-                } label: {
-                    WorkspaceControlIcon(symbol: "square.and.arrow.up")
-                }
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(language.text("export.title"))
-                .accessibilityLabel(language.text("export.title"))
-                .disabled(report == nil || loadFailed)
+                .accessibilityLabel(language.text("analytics.period"))
+                .gridCellUnsizedAxes(.horizontal)
             }
-            .buttonStyle(.bordered)
+            GridRow {
+                periodNavigation
+                Spacer(minLength: 4)
+                    .gridCellUnsizedAxes(.vertical)
+                analyticsActions
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
+    }
+
+    private var periodNavigation: some View {
+        HStack(spacing: 8) {
+            Button { navigate(-1) } label: {
+                WorkspaceControlIcon(symbol: "chevron.left")
+            }
+            .help(language.text("analytics.previous"))
+            .accessibilityLabel(language.text("analytics.previous"))
+
+            Text(rangeLabel(range))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 195)
+
+            Button { navigate(1) } label: {
+                WorkspaceControlIcon(symbol: "chevron.right")
+            }
+            .disabled(range.end > Date())
+            .help(language.text("analytics.next"))
+            .accessibilityLabel(language.text("analytics.next"))
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var analyticsActions: some View {
+        HStack(spacing: 8) {
+            segmentedControl(Section.allCases, selection: section,
+                             label: { language.text($0.localizationKey) }) { section = $0 }
+                .frame(width: 166)
+                .accessibilityLabel(language.text("analytics.section"))
+            Button(language.text("analytics.current")) { selection.anchor = Date() }
+                .buttonStyle(.bordered)
+            Menu {
+                Button(language.text("export.analyticsCSV")) { exportAnalytics(pdf: false) }
+                Button(language.text("export.analyticsPDF")) { exportAnalytics(pdf: true) }
+            } label: {
+                WorkspaceControlIcon(symbol: "square.and.arrow.up")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(language.text("export.title"))
+            .accessibilityLabel(language.text("export.title"))
+            .disabled(report == nil || loadFailed)
+        }
+    }
+
+    private func segmentedControl<Value: Hashable>(
+        _ values: [Value], selection: Value, label: @escaping (Value) -> String,
+        select: @escaping (Value) -> Void
+    ) -> some View {
+        HStack(spacing: 0) {
+            ForEach(values, id: \.self) { value in
+                Button { select(value) } label: {
+                    Text(label(value))
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(selection == value ? (colorScheme == .dark ? Color.black : Color.white) : palette.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 24)
+                        .background(selection == value ? palette.focus : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }
+        .background(palette.ink.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .contain)
     }
 
     private func rangeLabel(_ interval: DateInterval) -> String {
@@ -420,6 +449,7 @@ struct AnalyticsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(language.text("analytics.focusTime"))
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
             if points.isEmpty {
                 VStack(spacing: 7) {
                     Image(systemName: "chart.bar.xaxis")
@@ -551,14 +581,16 @@ struct AnalyticsView: View {
                               color: $0.color?.swatch ?? .secondary, duration: $0.duration, taskID: nil)
             }
         }
-        return VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
             if items.isEmpty {
                 Text(language.text("analytics.empty"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: height, alignment: .topLeading)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -575,9 +607,8 @@ struct AnalyticsView: View {
                 }
                 .frame(height: height)
             }
-            Spacer(minLength: 0)
         }
-        .frame(minHeight: height + 24, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CrystalSurface())
     }
 
