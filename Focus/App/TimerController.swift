@@ -101,6 +101,14 @@ final class TimerController {
 
     func tasks(for projectID: UUID) -> [FocusTask] { tasks.filter { $0.projectID == projectID } }
 
+    func widgetState(at date: Date) -> WidgetTimerState {
+        let now = monotonicTime()
+        return WidgetTimerState(mode: engine.mode, phase: engine.phase, state: engine.state,
+                                anchor: date, remaining: engine.remaining(at: now), elapsed: engine.elapsed(at: now),
+                                duration: engine.configuration.duration(of: engine.phase),
+                                project: selectedProject?.name, task: selectedTask?.name, canControl: !hasPendingSave)
+    }
+
     func observeSnapshot(_ observer: @escaping (TimerSnapshot) -> Void) {
         onSnapshotChange = observer
         observer(snapshot)

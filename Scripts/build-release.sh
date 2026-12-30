@@ -56,6 +56,7 @@ verify_architectures() {
 
 codesign --verify --deep --strict "$app"
 verify_architectures "$app/Contents/MacOS/Focus"
+verify_architectures "$app/Contents/PlugIns/LumaWidgets.appex/Contents/MacOS/LumaWidgets"
 hdiutil create -quiet -volname Luma -srcfolder "$work/installer" -fs HFS+ -format UDZO "$dmg"
 hdiutil verify -quiet "$dmg"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mountpoint" "$dmg"
@@ -69,6 +70,7 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 ditto -x -k "$zip" "$work/unzipped"
 codesign --verify --deep --strict "$work/unzipped/Luma.app"
 verify_architectures "$work/unzipped/Luma.app/Contents/MacOS/Focus"
+verify_architectures "$work/unzipped/Luma.app/Contents/PlugIns/LumaWidgets.appex/Contents/MacOS/LumaWidgets"
 
 (cd "$output" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS.txt)
 echo "Verified release assets in $output"

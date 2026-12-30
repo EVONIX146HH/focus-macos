@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: MainWindowController?
     private var workspaceWindowController: WorkspaceWindowController?
     private var hotKeys: GlobalHotKeys?
+    private var widgetBridge: WidgetBridge?
+    private var widgetPreviewController: WidgetPreviewController?
+    private var pendingWidgetRoutes: [WidgetRoute] = []
     private let windowPresentation = WindowPresentation()
     private var benchmarkDatabaseURL: URL?
     private var isBenchmark = false
@@ -152,6 +155,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         hotKeys.configure(preferences.value.shortcuts)
+        if !isBenchmark {
+            let bridge = WidgetBridge(timer: timerController, preferences: preferences, language: language)
+            widgetBridge = bridge
+            widgetPreviewController = WidgetPreviewController(bridge: bridge, language: language, preferences: preferences,
+                windowPresentation: windowPresentation, openRoute: { [weak self] in self?.handleWidgetRoute($0) })
+            NotificationCenter.default.addObserver(self, selector: #selector(widgetClockChanged(_:)),
+                                                   name: .NSSystemTimeZoneDidChange, object: nil)
+            for route in pendingWidgetRoutes { handleWidgetRoute(route) }
+            pendingWidgetRoutes.removeAll()
+        }
 
         configureMainMenu(language: language)
         language.observeSelection { [weak self, weak language] in
@@ -185,6 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showHistory() }
         } else if benchmarkSettings || arguments.contains("--show-settings") {
             DispatchQueue.main.async { [weak self] in self?.workspaceWindowController?.showSettings() }
+        } else if arguments.contains("--show-widgets") {
+            DispatchQueue.main.async { [weak self] in self?.widgetPreviewController?.show() }
         } else if benchmarkWindow || arguments.contains("--show-window") {
             DispatchQueue.main.async { [weak self] in self?.mainWindowController?.show() }
         }
@@ -289,6 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(.separator())
         let settingsItem = appMenu.addItem(withTitle: language.text("settings.title") + "…", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
+        if widgetPreviewController != nil {
+            let widgetsItem = appMenu.addItem(withTitle: language.text("widget.preview") + "…", action: #selector(showWidgets), keyEquivalent: "")
+            widgetsItem.target = self
+        }
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: language.text("app.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem()
@@ -329,6 +348,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showAnalytics() { workspaceWindowController?.showAnalytics() }
     @objc private func showHistory() { workspaceWindowController?.showHistory() }
     @objc private func showSettings() { workspaceWindowController?.showSettings() }
+    @objc private func showWidgets() { widgetPreviewController?.show() }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let route = WidgetRoute(url: url) else { continue }
+            if widgetBridge == nil { pendingWidgetRoutes.append(route) }
+            else { handleWidgetRoute(route) }
+        }
+    }
+
+    private func handleWidgetRoute(_ route: WidgetRoute) {
+        guard !isBenchmark else { return }
+        switch route {
+        case .timer: mainWindowController?.show()
+        case .analytics: workspaceWindowController?.showAnalytics()
+        case let .control(action, token): widgetBridge?.perform(action, token: token)
+        }
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !isBenchmark else { return false }
@@ -344,12 +381,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mainWindowController?.show()
             return .terminateCancel
         }
+        widgetBridge?.publish(force: true)
         return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKeys?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
         if let benchmarkDatabaseURL {
             try? FileManager.default.removeItem(at: benchmarkDatabaseURL)
         }
@@ -363,8 +402,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timerController?.pauseForSystemSleep()
     }
 
+    @objc private func widgetClockChanged(_ notification: Notification) {
+        widgetBridge?.clockChanged()
+    }
+
     @objc private func didWake(_ notification: Notification) {
         timerController?.refresh()
+        widgetBridge?.clockChanged()
     }
 
     /// Only the isolated, explicitly requested analytics benchmark gets

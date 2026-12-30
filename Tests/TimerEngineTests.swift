@@ -1,6 +1,62 @@
 import XCTest
 
 final class TimerEngineTests: XCTestCase {
+    func testWidgetCountdownAndFlowProjectWithoutDisplayTicks() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timer = WidgetTimerState(mode: .pomodoro, phase: .focus, state: .running, anchor: now,
+                                     remaining: 600, elapsed: 900, duration: 1500,
+                                     project: "Luma", task: "Widget", canControl: true)
+        XCTAssertEqual(timer.countdownEnd, now.addingTimeInterval(600))
+        XCTAssertEqual(timer.seconds(at: now.addingTimeInterval(20)), 580)
+        XCTAssertEqual(timer.progress(at: now), 0.6, accuracy: 0.0001)
+        XCTAssertTrue(timer.permits(.pause, at: now))
+        XCTAssertFalse(timer.permits(.start, at: now))
+        XCTAssertFalse(timer.permits(.pause, at: now.addingTimeInterval(600)))
+        let flow = WidgetTimerState(mode: .flow, phase: .focus, state: .running, anchor: now,
+                                    remaining: 0, elapsed: 100, duration: 0,
+                                    project: nil, task: nil, canControl: true)
+        XCTAssertEqual(flow.flowStart, now.addingTimeInterval(-100))
+        XCTAssertEqual(flow.seconds(at: now.addingTimeInterval(20)), 120)
+        XCTAssertTrue(flow.permits(.finish, at: now))
+        XCTAssertFalse(flow.permits(.skip, at: now))
+    }
+
+    func testWidgetControlRoutesRejectMalformedAndStaleState() throws {
+        let token = UUID()
+        let route = WidgetRoute.control(.pause, token)
+        XCTAssertEqual(WidgetRoute(url: route.url), route)
+        XCTAssertEqual(WidgetRoute(url: WidgetRoute.timer.url), .timer)
+        XCTAssertNil(WidgetRoute(url: try XCTUnwrap(URL(string: "luma-focus-widget://control/pause?token=invalid"))))
+        XCTAssertNil(WidgetRoute(url: try XCTUnwrap(URL(string: "luma-focus-widget://control/pause?token=\(token)&extra=1"))))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let original = WidgetTimerState(mode: .pomodoro, phase: .focus, state: .running, anchor: now,
+                                        remaining: 600, elapsed: 900, duration: 1500, project: "A", task: nil, canControl: true)
+        let later = WidgetTimerState(mode: .pomodoro, phase: .focus, state: .running, anchor: now.addingTimeInterval(30),
+                                     remaining: 570, elapsed: 930, duration: 1500, project: "A", task: nil, canControl: true)
+        let paused = WidgetTimerState(mode: .pomodoro, phase: .focus, state: .paused, anchor: now.addingTimeInterval(30),
+                                      remaining: 570, elapsed: 930, duration: 1500, project: "A", task: nil, canControl: true)
+        XCTAssertTrue(original.matchesControlState(later))
+        XCTAssertFalse(original.matchesControlState(paused))
+    }
+
+    func testWidgetProductivityRollsOverWithoutAppRunning() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_700_000_000))
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
+        let dayAfter = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: today))
+        let productivity = WidgetProductivity(day: today, days: [WidgetActivityDay(date: today, duration: 600)],
+                                               sessionCount: 1, currentStreak: 3, lastActiveDay: today)
+        XCTAssertEqual(productivity.duration(at: today, calendar: calendar), 600)
+        XCTAssertEqual(productivity.sessionCount(at: tomorrow, calendar: calendar), 0)
+        XCTAssertEqual(productivity.streak(at: tomorrow, calendar: calendar), 3)
+        XCTAssertEqual(productivity.streak(at: dayAfter, calendar: calendar), 0)
+        let recent = productivity.recentDays(at: tomorrow, calendar: calendar)
+        XCTAssertEqual(recent.count, 7)
+        XCTAssertEqual(recent[5].duration, 600)
+        XCTAssertEqual(recent[6].duration, 0)
+    }
+
     func testStandardTimerStartsReady() {
         let engine = TimerEngine()
         let snapshot = engine.snapshot(at: 0)

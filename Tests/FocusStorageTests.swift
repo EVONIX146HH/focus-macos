@@ -3,6 +3,43 @@ import SQLite3
 import XCTest
 
 final class FocusStorageTests: XCTestCase {
+    func testWidgetControlsUseTheSameTimerAndRejectOldSnapshot() async throws {
+        try await MainActor.run {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("luma-widget-test-\(UUID())")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let url = directory.appendingPathComponent("snapshot.json")
+            let store = try SQLiteStore()
+            var elapsed = 0.0
+            let start = Date()
+            let timer = try TimerController(store: store, defaults: nil, now: { elapsed }, date: { start.addingTimeInterval(elapsed) })
+            let bridge = WidgetBridge(timer: timer, preferences: PreferencesStore(defaults: nil),
+                                      language: LanguageSettings(defaults: nil), snapshotURL: url,
+                                      schedulesDayRefresh: false, reloadTimeline: { _ in })
+            let ready = try XCTUnwrap(WidgetSnapshotStore.read(from: url))
+            XCTAssertEqual(ready.timer.state, .ready)
+            bridge.perform(.start, token: ready.controlToken)
+            XCTAssertEqual(timer.snapshot.state, .running)
+            let running = try XCTUnwrap(WidgetSnapshotStore.read(from: url))
+            XCTAssertNotEqual(running.controlToken, ready.controlToken)
+            bridge.perform(.pause, token: ready.controlToken)
+            XCTAssertEqual(timer.snapshot.state, .running)
+            elapsed = 40
+            // Use the freshly published deadline because the fake monotonic clock
+            // advanced independently of the real wall clock used by the widget.
+            bridge.publish(force: true)
+            let updated = try XCTUnwrap(WidgetSnapshotStore.read(from: url))
+            bridge.perform(.pause, token: updated.controlToken)
+            let paused = try XCTUnwrap(WidgetSnapshotStore.read(from: url))
+            XCTAssertEqual(timer.snapshot.state, .paused)
+            XCTAssertEqual(paused.timer.state, .paused)
+            XCTAssertEqual(paused.timer.remaining, 1460)
+            bridge.perform(.skip, token: paused.controlToken)
+            XCTAssertEqual(timer.snapshot.state, .ready)
+            XCTAssertEqual(timer.snapshot.phase, .shortBreak)
+            XCTAssertEqual(try store.history().first?.session.actualDuration, 40)
+        }
+    }
+
     func testHistoryExportCanReadAllMatchingSessionsBeyondPageLimit() async throws {
         try await MainActor.run {
             let store = try SQLiteStore()
