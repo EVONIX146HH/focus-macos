@@ -76,36 +76,19 @@ struct AnalyticsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            ScrollView {
-                VStack(alignment: .leading, spacing: 15) {
-                    toolbar
-                    if loadFailed {
-                        ContentUnavailableView {
-                            Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
-                        } actions: {
-                            Button(language.text("storage.retry")) { reload(force: true) }
-                        }
-                    } else if section == .insights {
-                        if insightsLoadFailed {
-                            ContentUnavailableView {
-                                Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
-                            } actions: {
-                                Button(language.text("storage.retry")) { reloadInsights() }
-                            }
-                        } else if let insights {
-                            AnalyticsInsightsView(insights: insights, language: language, calendar: calendar,
-                                                  showsGoals: filter == .all)
-                        } else {
-                            ProgressView().frame(maxWidth: .infinity, minHeight: 180)
-                        }
-                    } else if let report {
-                        overview(report)
-                    } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 180)
+            VStack(spacing: 0) {
+                toolbar
+                    .padding(.horizontal, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, 15)
+                GeometryReader { viewport in
+                    ScrollView {
+                        content(width: viewport.size.width - 40, height: viewport.size.height)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 20)
                     }
                 }
-                .padding(20)
             }
         }
         .frame(minWidth: 820, minHeight: 520)
@@ -129,18 +112,48 @@ struct AnalyticsView: View {
         }
     }
 
-    private func overview(_ report: AnalyticsReport) -> some View {
-        VStack(alignment: .leading, spacing: 15) {
+    @ViewBuilder
+    private func content(width: CGFloat, height: CGFloat) -> some View {
+        if loadFailed {
+            ContentUnavailableView {
+                Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
+            } actions: {
+                Button(language.text("storage.retry")) { reload(force: true) }
+            }
+        } else if section == .insights {
+            if insightsLoadFailed {
+                ContentUnavailableView {
+                    Label(language.text("storage.error"), systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button(language.text("storage.retry")) { reloadInsights() }
+                }
+            } else if let insights {
+                AnalyticsInsightsView(insights: insights, language: language, calendar: calendar,
+                                      showsGoals: filter == .all, width: width, height: height)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+            }
+        } else if let report {
+            overview(report, width: width, height: height)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+        }
+    }
+
+    private func overview(_ report: AnalyticsReport, width: CGFloat, height: CGFloat) -> some View {
+        let chartHeight = 148 + max(0, height - 460) * 0.55
+        let breakdownWidth = max(218, min(420, width * 0.26))
+        return VStack(alignment: .leading, spacing: 15) {
             metricCards(report)
             if filter == .all, let goal = goalDuration(for: report.period) {
                 goalCard(duration: report.totalDuration, goal: goal, period: report.period)
             }
             HStack(alignment: .top, spacing: 12) {
-                chart(report).frame(maxWidth: .infinity)
-                projectBreakdown(report).frame(width: 218)
+                chart(report, height: chartHeight).frame(maxWidth: .infinity)
+                projectBreakdown(report, height: chartHeight).frame(width: breakdownWidth)
             }
             ActivityHeatmapView(heatmap: report.heatmap, language: language, calendar: calendar,
-                                selectedDay: period == .day ? anchor : nil) { date in
+                                selectedDay: period == .day ? anchor : nil, width: width - 30) { date in
                 selection.selectDay(date)
             }
             .modifier(CrystalSurface())
@@ -241,6 +254,7 @@ struct AnalyticsView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .frame(width: 205, alignment: .leading)
 
                 Button {
                     navigate(1)
@@ -375,7 +389,7 @@ struct AnalyticsView: View {
         var id: String { "\(bucket):\(projectID)" }
     }
 
-    private func chart(_ report: AnalyticsReport) -> some View {
+    private func chart(_ report: AnalyticsReport, height: CGFloat) -> some View {
         let points = report.buckets.enumerated().flatMap { index, bucket in
             report.projects.compactMap { project -> ChartPoint? in
                 guard let duration = bucket.durations[project.id], duration > 0 else { return nil }
@@ -399,7 +413,7 @@ struct AnalyticsView: View {
                 }
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
-                .frame(height: 148)
+                .frame(height: height)
             } else {
                 Chart(points) { point in
                     BarMark(
@@ -474,7 +488,7 @@ struct AnalyticsView: View {
                         }
                     }
                 }
-                .frame(height: 148)
+                .frame(height: height)
                 .accessibilityLabel(language.text("analytics.focusTime"))
             }
         }
@@ -498,7 +512,7 @@ struct AnalyticsView: View {
         let taskID: UUID?
     }
 
-    private func projectBreakdown(_ report: AnalyticsReport) -> some View {
+    private func projectBreakdown(_ report: AnalyticsReport, height: CGFloat) -> some View {
         let title: String
         let items: [BreakdownItem]
         if case let .project(projectID) = filter {
@@ -543,11 +557,11 @@ struct AnalyticsView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 148)
+                .frame(height: height)
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 175, alignment: .topLeading)
+        .frame(minHeight: height + 24, alignment: .topLeading)
         .modifier(CrystalSurface())
     }
 

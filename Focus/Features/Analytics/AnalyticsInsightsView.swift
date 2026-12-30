@@ -21,10 +21,19 @@ struct AnalyticsInsightsView: View {
     let language: LanguageSettings
     let calendar: Calendar
     let showsGoals: Bool
+    let width: CGFloat
+    let height: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumaTheme) private var theme
     private var palette: LumaPalette { theme.palette(dark: colorScheme == .dark) }
+
+    private var chartHeight: CGFloat { 112 + max(0, height - 510) * 0.65 }
+    private var hourTicks: [Int] {
+        let plotWidth = (width - 12) / 2 - 80
+        let stride = plotWidth >= 600 ? 1 : plotWidth >= 300 ? 2 : 4
+        return Array(Swift.stride(from: 0, to: 24, by: stride))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -38,9 +47,9 @@ struct AnalyticsInsightsView: View {
             }
             HStack(alignment: .top, spacing: 12) {
                 RhythmChartCard(title: language.text("insights.byHour"), points: hourPoints,
-                                ticks: [0, 6, 12, 18, 23], language: language)
+                                ticks: hourTicks, height: chartHeight, language: language)
                 RhythmChartCard(title: language.text("insights.byWeekday"), points: weekdayPoints,
-                                ticks: Array(0..<7), language: language)
+                                ticks: Array(0..<7), height: chartHeight, language: language)
             }
             HStack(alignment: .top, spacing: 12) {
                 distributionCard(title: language.text("insights.byMode"), rows: modeRows,
@@ -170,7 +179,7 @@ struct AnalyticsInsightsView: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 110 + max(0, height - 510) * 0.15, alignment: .topLeading)
         .modifier(CrystalSurface())
     }
 
@@ -227,6 +236,7 @@ private struct RhythmChartCard: View {
     let title: String
     let points: [RhythmPoint]
     let ticks: [Int]
+    let height: CGFloat
     let language: LanguageSettings
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lumaTheme) private var theme
@@ -256,7 +266,7 @@ private struct RhythmChartCard: View {
                 Text(language.text("analytics.empty"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 112)
+                    .frame(maxWidth: .infinity, minHeight: height)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,9 +286,9 @@ private struct RhythmChartCard: View {
         .chartXScale(domain: points.map { String($0.id) })
         .chartYScale(domain: 0...scale.maximum)
         .chartXAxis {
-            AxisMarks(values: ticks.map(String.init)) { value in
+            AxisMarks(values: points.map { String($0.id) }) { value in
                 AxisValueLabel {
-                    if let index = value.as(String.self).flatMap(Int.init), points.indices.contains(index) {
+                    if let index = value.as(String.self).flatMap(Int.init), points.indices.contains(index), ticks.contains(index) {
                         Text(points[index].axisLabel).font(.caption2)
                     }
                 }
@@ -312,7 +322,7 @@ private struct RhythmChartCard: View {
                 }
             }
         }
-        .frame(height: 112)
+        .frame(height: height)
         .accessibilityLabel(title)
     }
 }

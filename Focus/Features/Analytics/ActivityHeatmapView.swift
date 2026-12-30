@@ -5,6 +5,7 @@ struct ActivityHeatmapView: View {
     let language: LanguageSettings
     let calendar: Calendar
     let selectedDay: Date?
+    let width: CGFloat
     let selectDay: (Date) -> Void
 
     @Environment(\.lumaTheme) private var theme
@@ -67,7 +68,7 @@ struct ActivityHeatmapView: View {
                     }
                 }
             }
-            .frame(height: 112)
+            .frame(height: top + 7 * cellSize(for: width) + 6 * gap)
             .accessibilityLabel(language.text("analytics.heatmap.accessibility"))
             .accessibilityValue(language.duration(heatmap.days.reduce(0) { $0 + $1.duration }))
 
@@ -89,7 +90,7 @@ struct ActivityHeatmapView: View {
     }
 
     private func cellSize(for width: CGFloat) -> CGFloat {
-        min(11, max(3, (width - gutter - gap * CGFloat(heatmap.columnCount - 1)) / CGFloat(heatmap.columnCount)))
+        min(36, max(3, (width - gutter - gap * CGFloat(heatmap.columnCount - 1)) / CGFloat(heatmap.columnCount)))
     }
 
     private func cellColor(for duration: TimeInterval) -> Color {

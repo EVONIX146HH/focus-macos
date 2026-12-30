@@ -43,11 +43,7 @@ private struct WorkspaceView: View {
     var body: some View {
         @Bindable var navigation = navigation
         VStack(spacing: 0) {
-            HStack {
-                Button(action: openTimer) {
-                    Label(language.text("timer.window"), systemImage: "timer")
-                }
-                Spacer(minLength: 16)
+            ZStack(alignment: .leading) {
                 Picker("", selection: $navigation.section) {
                     ForEach(WorkspaceSection.allCases, id: \.self) { section in
                         Label(language.text(section.titleKey), systemImage: section.icon).tag(section)
@@ -55,8 +51,11 @@ private struct WorkspaceView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 410)
-                Spacer(minLength: 16)
+                .frame(width: 300)
+                .frame(maxWidth: .infinity)
+                Button(action: openTimer) {
+                    Label(language.text("timer.window"), systemImage: "timer")
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
